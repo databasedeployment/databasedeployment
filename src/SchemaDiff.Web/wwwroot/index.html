@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="pageTitle">Schema Compare</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="app">
+<header class="topbar">
+  <div class="brand"><span class="logo">⇄</span><h1>SchemaDiff</h1></div>
+
+  <div class="endpoints">
+    <button class="endpoint unset" id="sourceBtn">
+      <span class="endpoint-tag" data-i18n="source">Source</span>
+      <span class="endpoint-value" id="sourceValue" data-i18n="selectConnection">select connection</span>
+    </button>
+    <button class="swap" id="swapBtn" data-i18n-title="swap" title="Source ↔ Target">⇄</button>
+    <button class="endpoint unset" id="targetBtn">
+      <span class="endpoint-tag" data-i18n="target">Target</span>
+      <span class="endpoint-value" id="targetValue" data-i18n="selectConnection">select connection</span>
+    </button>
+  </div>
+
+  <div class="actions">
+    <button class="iconbtn" id="langBtn" data-i18n-title="toggleLang" title="Language"><span class="lang" id="langLabel">TR</span></button>
+  </div>
+</header>
+
+<div class="statusbar" id="statusbar" data-i18n="pickTwo">Select two connections to compare.</div>
+
+<main class="placeholder">
+  <p class="hint" id="placeholderText" data-i18n="pickTwoHint">Choose the source and the target with the buttons above.</p>
+</main>
+</div><!-- .app -->
+
+<!-- ---------- Connection dialog ---------- -->
+<div class="scrim" id="connScrim" hidden></div>
+<div class="dialog" id="connDialog" role="dialog" aria-modal="true" aria-labelledby="connTitle" hidden>
+  <div class="dialog-head">
+    <h2 id="connTitle" data-i18n="connect">Connect</h2>
+    <button class="x" data-i18n-title="close" data-i18n-aria="close" id="connClose">✕</button>
+  </div>
+
+  <div class="dialog-body">
+    <div class="recent">
+      <h3 data-i18n="recentConnections">Recent connections</h3>
+      <div id="recentList" class="recent-list"><p class="hint" data-i18n="none">None.</p></div>
+    </div>
+
+    <div class="props">
+      <h3 data-i18n="connectionProperties">Connection properties</h3>
+
+      <label class="row"><span data-i18n="serverName">Server name</span>
+        <input type="text" id="cServer" data-i18n-ph="serverPh" placeholder="server\instance" autocomplete="off"></label>
+
+      <label class="row"><span data-i18n="authentication">Authentication</span>
+        <select id="cAuth" class="select">
+          <option value="Windows" data-i18n="authWindows">Windows Authentication</option>
+          <option value="SqlLogin" data-i18n="authSql">SQL Server Authentication</option>
+        </select></label>
+
+      <label class="row" id="rowUser"><span data-i18n="username">Username</span>
+        <input type="text" id="cUser" autocomplete="off"></label>
+
+      <label class="row" id="rowPass"><span data-i18n="password">Password</span>
+        <input type="password" id="cPass" autocomplete="new-password"></label>
+
+      <label class="row check-row" id="rowRemember">
+        <span></span>
+        <span class="check"><input type="checkbox" id="cRemember"> <span data-i18n="rememberPassword">Remember password</span></span></label>
+
+      <label class="row"><span data-i18n="database">Database</span>
+        <select id="cDatabase" class="select"><option value="" data-i18n="listFirst">— enter server —</option></select></label>
+
+      <label class="row"><span data-i18n="encrypt">Encrypt</span>
+        <select id="cEncrypt" class="select">
+          <option value="false" data-i18n="encOptional">Optional (False)</option>
+          <option value="true" data-i18n="encMandatory">Mandatory (True)</option>
+        </select></label>
+
+      <label class="row"><span data-i18n="trustCert">Trust server certificate</span>
+        <select id="cTrust" class="select">
+          <option value="true" data-i18n="trustTrue">True</option>
+          <option value="false" data-i18n="trustFalse">False</option>
+        </select></label>
+
+      <p class="conn-status" id="connStatus" role="status"></p>
+    </div>
+  </div>
+
+  <div class="dialog-foot">
+    <button class="btn ghost" id="connTest" data-i18n="testConnection">Test connection</button>
+    <div class="grow"></div>
+    <button class="btn ghost" id="connCancel" data-i18n="cancel">Cancel</button>
+    <button class="btn primary" id="connOk" data-i18n="connect">Connect</button>
+  </div>
+</div>
+
+<script src="localization.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
