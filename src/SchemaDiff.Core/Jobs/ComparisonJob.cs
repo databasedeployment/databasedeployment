@@ -56,5 +56,11 @@ public sealed record JobResult(
 {
     public bool Succeeded => Comparison is not null;
 
+    /// <summary>True when the job ran and found at least one difference, indeterminate objects included.</summary>
+    public bool HasDifferences => Comparison is { Differences.Count: > 0 };
+
     public string Name => Job.Name;
+
+    /// <summary>The full exception of a failed job, for verbose output.</summary>
+    public Exception? Exception { get; init; }
 }
