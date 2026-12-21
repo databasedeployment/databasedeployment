@@ -9,7 +9,8 @@ namespace SchemaDiff.Web.Tests;
 /// <summary>
 /// Hosts the web backend in memory. The recent connections store points to a temporary file and
 /// uses a fake protector, so tests never touch the real profile of the user. Comparisons run
-/// against <see cref="FakeCompare"/> instead of a SQL Server.
+/// against <see cref="FakeCompare"/> instead of a SQL Server. Both authentication methods are
+/// accepted as on Windows, whatever the platform of the test run.
 /// </summary>
 public sealed class WebAppFactory : WebApplicationFactory<Program>
 {
@@ -27,6 +28,7 @@ public sealed class WebAppFactory : WebApplicationFactory<Program>
         {
             services.AddSingleton(new RecentConnections(StorePath, new FakeProtector()));
             services.AddSingleton(new CompareService(Compare.RunAsync, Compare.Clock));
+            services.AddSingleton(new ConnectionCapabilities(AuthenticationMethods.For(HostPlatform.Windows)));
         });
     }
 
@@ -39,9 +41,15 @@ public sealed class WebAppFactory : WebApplicationFactory<Program>
 
     private sealed class FakeProtector : ISecretProtector
     {
+        public string StoreName => "Test store";
+
         public string Protect(string secret) => "enc:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(secret));
 
         public string? Unprotect(string value) =>
             value.StartsWith("enc:", StringComparison.Ordinal) ? Encoding.UTF8.GetString(Convert.FromBase64String(value[4..])) : null;
+
+        public void Remove(string value)
+        {
+        }
     }
 }

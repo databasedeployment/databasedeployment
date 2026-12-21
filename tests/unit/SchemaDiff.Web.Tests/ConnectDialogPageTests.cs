@@ -63,6 +63,24 @@ public sealed partial class ConnectDialogPageTests : IClassFixture<WebAppFactory
     }
 
     [Fact]
+    public async Task The_dialog_asks_the_backend_which_methods_it_may_offer()
+    {
+        var script = await _client.GetStringAsync("/app.js");
+
+        Assert.Contains("fetch('/api/connections/capabilities')", script);
+        Assert.Contains("supportedAuth(existing?.authentication)", script);
+        Assert.Contains("supportedAuth(item.authentication)", script);
+    }
+
+    [Fact]
+    public async Task The_unsupported_method_message_of_the_backend_is_translated()
+    {
+        var localization = await _client.GetStringAsync("/localization.js");
+
+        Assert.Contains($"'{ConnectionCapabilities.UnsupportedMethod}': 'windowsAuthOnly'", localization);
+    }
+
+    [Fact]
     public async Task Every_string_of_the_page_exists_in_english_and_turkish()
     {
         var html = await _client.GetStringAsync("/");
