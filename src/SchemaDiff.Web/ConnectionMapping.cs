@@ -10,9 +10,7 @@ public static class ConnectionMapping
     /// </summary>
     public static SqlConnectionInfo ToConnectionInfo(ConnectionDto dto, RecentConnections recent)
     {
-        var authentication = string.Equals(dto.Authentication, "SqlLogin", StringComparison.OrdinalIgnoreCase)
-            ? SqlAuthentication.SqlLogin
-            : SqlAuthentication.Windows;
+        var authentication = ParseAuthentication(dto.Authentication);
 
         var password = dto.Password;
         if (string.IsNullOrEmpty(password) && authentication == SqlAuthentication.SqlLogin)
@@ -29,6 +27,12 @@ public static class ConnectionMapping
             TrustServerCertificate = dto.TrustServerCertificate,
         };
     }
+
+    /// <summary>"SqlLogin" in any casing is SQL Server Authentication, anything else Windows Authentication.</summary>
+    public static SqlAuthentication ParseAuthentication(string? value) =>
+        string.Equals(value, "SqlLogin", StringComparison.OrdinalIgnoreCase)
+            ? SqlAuthentication.SqlLogin
+            : SqlAuthentication.Windows;
 
     public static RecentConnectionDto ToDto(StoredConnection e) => new(
         e.Id, e.Server, e.Database, e.Authentication.ToString(), e.UserName,

@@ -5,6 +5,7 @@ using SchemaDiff.Web;
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls(HostSettings.ListenUrl(args));
 builder.Services.AddSingleton(_ => RecentConnections.ForCurrentUser());
+builder.Services.AddSingleton(_ => ConnectionCapabilities.ForCurrentPlatform());
 builder.Services.AddSingleton(_ => new CompareService());
 
 var app = builder.Build();
@@ -26,6 +27,9 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 
 // Connections
 
+app.MapGet("/api/connections/capabilities", (ConnectionCapabilities capabilities, RecentConnections recent) =>
+    Results.Ok(capabilities.ToDto(recent)));
+
 app.MapGet("/api/connections/recent", (RecentConnections recent) =>
     Results.Ok(recent.All.Select(ConnectionMapping.ToDto)));
 
@@ -35,19 +39,23 @@ app.MapDelete("/api/connections/recent/{id}", (string id, RecentConnections rece
     return Results.NoContent();
 });
 
-app.MapPost("/api/connections/test", async (ConnectionDto dto, RecentConnections recent, CancellationToken ct) =>
+app.MapPost("/api/connections/test", async (
+    ConnectionDto dto, RecentConnections recent, ConnectionCapabilities capabilities, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Server))
         return Results.BadRequest(new { error = "Server name is required." });
+    if (Unsupported(capabilities, dto) is { } unsupported) return unsupported;
 
     var probe = await SqlServerExplorer.TestAsync(ConnectionMapping.ToConnectionInfo(dto, recent), ct);
     return Results.Json(probe, json);
 });
 
-app.MapPost("/api/connections/databases", async (ConnectionDto dto, RecentConnections recent, CancellationToken ct) =>
+app.MapPost("/api/connections/databases", async (
+    ConnectionDto dto, RecentConnections recent, ConnectionCapabilities capabilities, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Server))
         return Results.BadRequest(new { error = "Server name is required." });
+    if (Unsupported(capabilities, dto) is { } unsupported) return unsupported;
 
     try
     {
@@ -62,10 +70,13 @@ app.MapPost("/api/connections/databases", async (ConnectionDto dto, RecentConnec
 
 // Comparison
 
-app.MapPost("/api/compare", (CompareRequest request, CompareService compare, RecentConnections recent) =>
+app.MapPost("/api/compare", (
+    CompareRequest request, CompareService compare, RecentConnections recent, ConnectionCapabilities capabilities) =>
 {
     if (string.IsNullOrWhiteSpace(request.Source?.Server) || string.IsNullOrWhiteSpace(request.Target?.Server))
         return Results.BadRequest(new { error = "Source and target server are required." });
+    if ((Unsupported(capabilities, request.Source) ?? Unsupported(capabilities, request.Target)) is { } unsupported)
+        return unsupported;
 
     if (string.IsNullOrWhiteSpace(request.Source.Database) || string.IsNullOrWhiteSpace(request.Target.Database))
         return Results.BadRequest(new { error = "Select a source and a target database." });
@@ -164,6 +175,13 @@ app.MapGet("/api/runs/{id}/events", async (string id, HttpContext context, Compa
 });
 
 app.Run();
+
+// A method the dialog does not offer here, such as Windows Authentication on Linux, is refused
+// with a clear message instead of a login error from SQL Server.
+static IResult? Unsupported(ConnectionCapabilities capabilities, ConnectionDto dto) =>
+    capabilities.Supports(ConnectionMapping.ParseAuthentication(dto.Authentication))
+        ? null
+        : Results.BadRequest(new { error = ConnectionCapabilities.UnsupportedMethod });
 
 /// <summary>Entry point type, public so integration tests can host the app in memory.</summary>
 public partial class Program;

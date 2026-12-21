@@ -18,6 +18,10 @@ const state = {
   editing: null,
 };
 
+// What the backend supports on this machine: the authentication methods it accepts and the store for
+// saved passwords (null when passwords cannot be saved). Null until the answer arrives.
+let capabilities = null;
+
 // ================= i18n =================
 
 function applyI18n() {
@@ -39,7 +43,7 @@ function openConnect(which) {
   $('connTitle').dataset.i18n = which === 'source' ? 'connectSource' : 'connectTarget';
   $('connTitle').textContent = t($('connTitle').dataset.i18n);
   $('cServer').value = existing?.server ?? '';
-  $('cAuth').value = existing?.authentication ?? 'Windows';
+  $('cAuth').value = supportedAuth(existing?.authentication);
   $('cUser').value = existing?.userName ?? '';
   $('cPass').value = existing?.password ?? '';
   $('cRemember').checked = existing?.rememberPassword ?? false;
@@ -66,7 +70,39 @@ function closeConnect() {
 
 function syncAuthRows() {
   const isSql = $('cAuth').value === 'SqlLogin';
-  for (const id of ['rowUser', 'rowPass', 'rowRemember']) $(id).classList.toggle('hidden', !isSql);
+  for (const id of ['rowUser', 'rowPass']) $(id).classList.toggle('hidden', !isSql);
+
+  // Without a secret store the password is not saved, so the dialog does not offer it.
+  const canRemember = Boolean(capabilities?.secretStore);
+  $('rowRemember').classList.toggle('hidden', !isSql || !canRemember);
+  if (!canRemember) $('cRemember').checked = false;
+  $('cRemember').title = canRemember ? capabilities.secretStore : '';
+}
+
+// ================= capabilities =================
+
+// Windows Authentication is only offered when the backend runs on Windows. The options the backend
+// does not accept are taken out of the drop-down.
+async function loadCapabilities() {
+  try {
+    const response = await fetch('/api/connections/capabilities');
+    if (response.ok) capabilities = await response.json();
+  } catch {
+    capabilities = null;
+  }
+  if (!capabilities) return;
+
+  for (const option of [...$('cAuth').options]) {
+    if (!capabilities.authenticationMethods.includes(option.value)) option.remove();
+  }
+  $('cAuth').value = supportedAuth($('cAuth').value);
+  syncAuthRows();
+}
+
+// The given method when this machine supports it, otherwise the first supported one.
+function supportedAuth(method) {
+  const methods = capabilities?.authenticationMethods ?? ['Windows', 'SqlLogin'];
+  return methods.includes(method) ? method : methods[0];
 }
 
 function setDatabaseOptions(database) {
@@ -125,7 +161,7 @@ async function loadRecent() {
 function applyRecent(item) {
   if (!item) return;
   $('cServer').value = item.server;
-  $('cAuth').value = item.authentication;
+  $('cAuth').value = supportedAuth(item.authentication);
   $('cUser').value = item.userName ?? '';
   $('cPass').value = '';                       // the saved password never reaches the browser
   $('cRemember').checked = item.hasStoredPassword;
@@ -289,3 +325,4 @@ $('langBtn').addEventListener('click', () => {
 
 applyI18n();
 renderEndpoints();
+loadCapabilities();
