@@ -8,15 +8,25 @@ public sealed class RecentConnectionsTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "schemadiff-tests-" + Guid.NewGuid().ToString("N"));
     private string FilePath => Path.Combine(_directory, "recent.json");
 
-    /// <summary>Stand-in for DPAPI that works on every platform and is obviously not plain text.</summary>
+    /// <summary>Stand-in for a secret store that works on every platform and is obviously not plain text.</summary>
     private sealed class FakeProtector : ISecretProtector
     {
-        public string Protect(string secret) => "enc:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(new string(secret.Reverse().ToArray())));
+        private int _next;
+
+        public List<string> Removed { get; } = [];
+
+        public string StoreName => "Test store";
+
+        // A counter makes every protected value different, like DPAPI and the keychain items.
+        public string Protect(string secret) =>
+            $"enc{++_next}:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(new string(secret.Reverse().ToArray())));
 
         public string? Unprotect(string protectedValue) =>
-            protectedValue.StartsWith("enc:", StringComparison.Ordinal)
-                ? new string(Encoding.UTF8.GetString(Convert.FromBase64String(protectedValue[4..])).Reverse().ToArray())
+            protectedValue.StartsWith("enc", StringComparison.Ordinal) && protectedValue.Contains(':')
+                ? new string(Encoding.UTF8.GetString(Convert.FromBase64String(protectedValue[(protectedValue.IndexOf(':') + 1)..])).Reverse().ToArray())
                 : null;
+
+        public void Remove(string protectedValue) => Removed.Add(protectedValue);
     }
 
     private RecentConnections Store(ISecretProtector? protector = null) => new(FilePath, protector ?? new FakeProtector());
@@ -106,6 +116,88 @@ public sealed class RecentConnectionsTests : IDisposable
         Assert.Empty(Store().All);
     }
 
+    [Fact]
+    public void Forget_also_deletes_the_password_from_the_secret_store()
+    {
+        var protector = new FakeProtector();
+        var store = Store(protector);
+        store.Remember(SqlLogin("db01"), rememberPassword: true);
+        var saved = store.All[0].ProtectedPassword!;
+
+        store.Forget(store.All[0].Id);
+
+        Assert.Equal([saved], protector.Removed);
+    }
+
+    [Fact]
+    public void Unticking_remember_deletes_the_password_from_the_secret_store()
+    {
+        var protector = new FakeProtector();
+        var store = Store(protector);
+        store.Remember(SqlLogin("db01"), rememberPassword: true);
+        var saved = store.All[0].ProtectedPassword!;
+
+        store.Remember(SqlLogin("db01"), rememberPassword: false);
+
+        Assert.Equal([saved], protector.Removed);
+    }
+
+    [Fact]
+    public void A_new_password_replaces_the_old_item_in_the_secret_store()
+    {
+        var protector = new FakeProtector();
+        var store = Store(protector);
+        store.Remember(SqlLogin("db01", "Old!pass1"), rememberPassword: true);
+        var old = store.All[0].ProtectedPassword!;
+
+        store.Remember(SqlLogin("db01", "New!pass2"), rememberPassword: true);
+
+        Assert.Equal([old], protector.Removed);
+        Assert.Equal("New!pass2", store.ResolvePassword(store.All[0].Id));
+    }
+
+    [Fact]
+    public void Using_the_saved_password_again_keeps_its_item()
+    {
+        var protector = new FakeProtector();
+        var store = Store(protector);
+        store.Remember(SqlLogin("db01"), rememberPassword: true);
+        var saved = store.All[0].ProtectedPassword;
+
+        store.Remember(SqlLogin("db01"), rememberPassword: true);
+
+        Assert.Equal(saved, store.All[0].ProtectedPassword);
+        Assert.Empty(protector.Removed);
+    }
+
+    [Fact]
+    public void Entries_pushed_off_the_list_release_their_passwords()
+    {
+        var protector = new FakeProtector();
+        var store = Store(protector);
+        for (var i = 0; i < 22; i++) store.Remember(SqlLogin($"db{i:00}"), rememberPassword: true);
+
+        Assert.Equal(2, protector.Removed.Count);
+        Assert.Equal(20, store.All.Count(e => e.HasStoredPassword));
+    }
+
+    [Fact]
+    public void Without_a_secret_store_the_password_is_not_saved()
+    {
+        var store = Store(new NullSecretProtector());
+        store.Remember(SqlLogin("db01"), rememberPassword: true);
+
+        var entry = Assert.Single(store.All);
+        Assert.Null(store.SecretStore);
+        Assert.False(entry.HasStoredPassword);
+        Assert.Null(store.ResolvePassword(entry.Id));
+        Assert.DoesNotContain("S3cret!pass", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void The_store_reports_where_passwords_are_kept() =>
+        Assert.Equal("Test store", Store().SecretStore);
+
     [SkippableFact]
     public void Dpapi_round_trips_for_the_current_user_on_windows()
     {
@@ -125,5 +217,6 @@ public sealed class RecentConnectionsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
 
         Assert.Null(new DpapiSecretProtector().Protect("S3cret!pass"));
+        Assert.Null(new DpapiSecretProtector().StoreName);
     }
 }

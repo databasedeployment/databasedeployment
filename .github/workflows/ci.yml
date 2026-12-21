@@ -6,15 +6,73 @@ on:
   pull_request:
 
 jobs:
-  build-test:
-    # DPAPI and LocalDB are Windows-only, so the pipeline runs on Windows.
-    runs-on: windows-latest
+  # Every test runs on Windows and on Linux, each against a real SQL Server loaded with the
+  # fixture databases. Windows uses LocalDB and Windows Authentication, Linux the SQL Server 2022
+  # container with a SQL login.
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    services:
+      # Service containers only run on Linux. With an empty image the service is not started, so
+      # the Windows leg skips it.
+      sql:
+        image: ${{ matrix.os == 'ubuntu-latest' && 'mcr.microsoft.com/mssql/server:2022-latest' || '' }}
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Ci-${{ github.run_id }}-Sa!
+        ports:
+          - 1433:1433
+
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      - name: Start LocalDB and load the fixtures (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) { choco install sqllocaldb -y --no-progress }
+          if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) { choco install sqlcmd -y --no-progress }
+          sqllocaldb start MSSQLLocalDB
+          $server = '(localdb)\MSSQLLocalDB'
+          foreach ($script in 'dev.sql', 'prod.sql') {
+            sqlcmd -S $server -E -C -b -i "tests/fixtures/$script"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          sqlcmd -S $server -E -C -b -i tests/fixtures/layers.sql -v DbName=SchemaDiff_LayersDev Variant=DEV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          sqlcmd -S $server -E -C -b -i tests/fixtures/layers.sql -v DbName=SchemaDiff_LayersProd Variant=PROD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "SCHEMADIFF_TEST_SQL=Server=$server;Integrated Security=True;TrustServerCertificate=True" >> $env:GITHUB_ENV
+
+      - name: Wait for SQL Server and load the fixtures (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          SA_PASSWORD: Ci-${{ github.run_id }}-Sa!
+          SQL_CONTAINER: ${{ job.services.sql.id }}
+        run: |
+          sql() { docker exec "$SQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA_PASSWORD" -b "$@"; }
+          # The container starts before the steps, but SQL Server needs a few more seconds to accept logins.
+          for attempt in $(seq 1 60); do
+            if sql -Q "SELECT 1" > /dev/null 2>&1; then break; fi
+            if [ "$attempt" -eq 60 ]; then echo "SQL Server did not start within two minutes."; exit 1; fi
+            sleep 2
+          done
+          docker cp tests/fixtures "$SQL_CONTAINER":/tmp/fixtures
+          sql -i /tmp/fixtures/dev.sql
+          sql -i /tmp/fixtures/prod.sql
+          sql -i /tmp/fixtures/layers.sql -v DbName=SchemaDiff_LayersDev Variant=DEV
+          sql -i /tmp/fixtures/layers.sql -v DbName=SchemaDiff_LayersProd Variant=PROD
+          echo "SCHEMADIFF_TEST_SQL=Server=localhost,1433;User ID=sa;Password=$SA_PASSWORD;TrustServerCertificate=True" >> "$GITHUB_ENV"
 
       - name: Restore
         run: dotnet restore SchemaDiff.sln
@@ -29,5 +87,18 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: test-results-${{ matrix.os }}
           path: TestResults/**
+
+  # Branch protection requires a check named build-test. A matrix job reports one check per leg
+  # ("test (windows-latest)", "test (ubuntu-latest)"), so this job turns both into that one check.
+  # It fails unless every leg passed.
+  build-test:
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both platforms passed
+        run: |
+          echo "Matrix result: ${{ needs.test.result }}"
+          test "${{ needs.test.result }}" = "success"

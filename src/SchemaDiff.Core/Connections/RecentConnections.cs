@@ -15,7 +15,10 @@ public sealed class StoredConnection
     public bool TrustServerCertificate { get; set; } = true;
     public DateTimeOffset LastUsed { get; set; }
 
-    /// <summary>Password protected for the current user (base64). Never plain text.</summary>
+    /// <summary>
+    /// What the secret store returned for the password: DPAPI ciphertext on Windows, a reference to a
+    /// keychain or Secret Service item on macOS and Linux. Never plain text.
+    /// </summary>
     public string? ProtectedPassword { get; set; }
 
     public bool HasStoredPassword => !string.IsNullOrEmpty(ProtectedPassword);
@@ -50,10 +53,13 @@ public sealed class RecentConnections
         Load();
     }
 
-    /// <summary>Store under the application data folder of the current user, protected with DPAPI.</summary>
+    /// <summary>Store under the application data folder of the current user, with the secret store of the platform.</summary>
     public static RecentConnections ForCurrentUser() =>
         new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SchemaDiff", "recent.json"),
-            new DpapiSecretProtector());
+            SecretProtectorFactory.ForCurrentPlatform());
+
+    /// <summary>Where saved passwords go, or null when this machine has no secret store and passwords are not saved.</summary>
+    public string? SecretStore => _protector.StoreName;
 
     public IReadOnlyList<StoredConnection> All
     {
@@ -81,17 +87,22 @@ public sealed class RecentConnections
             entry.TrustServerCertificate = info.TrustServerCertificate;
             entry.LastUsed = DateTimeOffset.UtcNow;
 
-            if (rememberPassword && info.Authentication == SqlAuthentication.SqlLogin
-                && !string.IsNullOrEmpty(info.Password))
+            var save = rememberPassword && info.Authentication == SqlAuthentication.SqlLogin
+                && !string.IsNullOrEmpty(info.Password);
+            if (save)
             {
-                entry.ProtectedPassword = _protector.Protect(info.Password);
+                // The same password picked from the list again keeps its item instead of writing a new one.
+                if (entry.ProtectedPassword is null || _protector.Unprotect(entry.ProtectedPassword) != info.Password)
+                    ReplacePassword(entry, _protector.Protect(info.Password!));
             }
             else if (!rememberPassword)
             {
-                entry.ProtectedPassword = null;
+                ReplacePassword(entry, null);
             }
 
-            _entries = [.. _entries.OrderByDescending(e => e.LastUsed).Take(MaxEntries)];
+            var ordered = _entries.OrderByDescending(e => e.LastUsed).ToList();
+            foreach (var dropped in ordered.Skip(MaxEntries)) ReplacePassword(dropped, null);
+            _entries = [.. ordered.Take(MaxEntries)];
             Save();
         }
     }
@@ -111,9 +122,21 @@ public sealed class RecentConnections
     {
         lock (_gate)
         {
+            foreach (var entry in _entries.Where(e => e.Id == id)) ReplacePassword(entry, null);
             _entries.RemoveAll(e => e.Id == id);
             Save();
         }
+    }
+
+    /// <summary>
+    /// Sets the saved password and deletes the old one from the secret store. On macOS and Linux the
+    /// file only refers to a keychain item, which would otherwise stay behind after the entry is gone.
+    /// </summary>
+    private void ReplacePassword(StoredConnection entry, string? protectedValue)
+    {
+        var old = entry.ProtectedPassword;
+        entry.ProtectedPassword = protectedValue;
+        if (old is not null && old != protectedValue) _protector.Remove(old);
     }
 
     // Persistence

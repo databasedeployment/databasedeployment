@@ -27,6 +27,12 @@ public sealed record RecentConnectionDto(
     DateTimeOffset LastUsed);
 
 /// <summary>
+/// Authentication methods the dialog offers, and the store that keeps saved passwords. Without a
+/// store (null) the dialog does not offer to remember the password.
+/// </summary>
+public sealed record CapabilitiesDto(string[] AuthenticationMethods, string? SecretStore);
+
+/// <summary>
 /// Comparison options, aligned with the Schema Compare options of SSDT. Only options that the
 /// comparison really applies are listed, a checkbox that does nothing would be misleading.
 /// </summary>

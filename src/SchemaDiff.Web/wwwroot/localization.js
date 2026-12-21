@@ -28,6 +28,7 @@ const I18N = {
     testing: 'testing…', couldNotConnect: 'Could not connect.',
     connectedAs: 'Connected to {server} ({version}) as {login}',
     serverRequired: 'Server name is required.', databaseRequired: 'Select a database.',
+    windowsAuthOnly: 'Windows Authentication is only available when SchemaDiff runs on Windows. Use SQL Server Authentication.',
   },
   tr: {
     pageTitle: 'Şema Karşılaştırma',
@@ -54,12 +55,14 @@ const I18N = {
     testing: 'sınanıyor…', couldNotConnect: 'Bağlanılamadı.',
     connectedAs: '{server} ({version}) sunucusuna {login} olarak bağlanıldı',
     serverRequired: 'Sunucu adı zorunlu.', databaseRequired: 'Bir veritabanı seçin.',
+    windowsAuthOnly: 'Windows Kimlik Doğrulaması yalnızca SchemaDiff Windows üzerinde çalışırken kullanılabilir. SQL Server Kimlik Doğrulaması kullanın.',
   },
 };
 
 // Messages the backend sends in English, mapped to their keys so they can be shown in Turkish too.
 const SERVER_MESSAGES = {
   'Server name is required.': 'serverRequired',
+  'Windows Authentication is only available when SchemaDiff runs on Windows. Use SQL Server Authentication.': 'windowsAuthOnly',
 };
 
 function translate(language, key, vars) {
