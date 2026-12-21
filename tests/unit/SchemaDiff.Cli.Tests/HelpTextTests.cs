@@ -12,12 +12,14 @@ public class HelpTextTests
     [Fact]
     public void General_help_states_the_exit_codes()
     {
-        Assert.Contains("Exit code: 0", HelpText.General);
+        Assert.Contains("0   no job found a difference", HelpText.General);
+        Assert.Contains("1   at least one job found a difference", HelpText.General);
+        Assert.Contains("2   invalid arguments or at least one failed job", HelpText.General);
     }
 
     [Theory]
-    [InlineData("compare", new[] { "--config", "--jobs", "--all", "--select", "--details", "--case-sensitive", "--max-queries" })]
-    [InlineData("script", new[] { "--config", "--out", "--jobs", "--ignore-index-physical" })]
+    [InlineData("compare", new[] { "--config", "--jobs", "--all", "--select", "--details", "--case-sensitive", "--max-queries", "--parallel" })]
+    [InlineData("script", new[] { "--config", "--out", "--jobs", "--ignore-index-physical", "--parallel" })]
     [InlineData("list", new[] { "--config", "--source", "--databases" })]
     [InlineData("init", new[] { "init <file>" })]
     public void Command_help_describes_its_options(string command, string[] expected)
@@ -35,5 +37,6 @@ public class HelpTextTests
         Assert.DoesNotContain("--out", HelpText.Compare);
         Assert.DoesNotContain("--details", HelpText.Script);
         Assert.DoesNotContain("--jobs", HelpText.List);
+        Assert.DoesNotContain("--parallel", HelpText.List);
     }
 }

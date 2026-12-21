@@ -59,13 +59,14 @@ public class CliArgumentsTests
     public void Compare_reads_jobs_selection_and_options()
     {
         var arguments = Parse("compare", "-c", "jobs.json", "-j", "1,3-5", "-d", "10", "--max-queries", "4",
-            "--case-sensitive", "--respect-comments", "--ignore-index-physical");
+            "--parallel", "2", "--case-sensitive", "--respect-comments", "--ignore-index-physical");
 
         Assert.Equal(CliCommand.Compare, arguments.Command);
         Assert.Equal("jobs.json", arguments.Config);
         Assert.Equal("1,3-5", arguments.Selection);
         Assert.Equal(10, arguments.Details);
         Assert.Equal(4, arguments.MaxQueries);
+        Assert.Equal(2, arguments.Parallel);
         Assert.True(arguments.CaseSensitive);
         Assert.True(arguments.RespectComments);
         Assert.True(arguments.IgnoreIndexPhysicalOptions);
@@ -161,9 +162,19 @@ public class CliArgumentsTests
     [InlineData("--details", "many")]
     [InlineData("--details", "-1")]
     [InlineData("--max-queries", "0")]
+    [InlineData("--parallel", "0")]
+    [InlineData("-p", "two")]
     public void Numbers_are_validated(string option, string value)
     {
         Assert.Contains("whole number", Error("compare", "-c", "jobs.json", option, value));
+    }
+
+    [Fact]
+    public void Four_jobs_run_at_the_same_time_by_default()
+    {
+        Assert.Equal(4, Parse("compare", "-c", "jobs.json").Parallel);
+        Assert.Equal(1, Parse("script", "-c", "jobs.json", "-o", "x.sql", "-p", "1").Parallel);
+        Assert.Contains("Unknown option '--parallel'", Error("list", "-c", "jobs.json", "--parallel", "2"));
     }
 
     [Fact]

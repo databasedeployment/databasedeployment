@@ -14,11 +14,11 @@ public sealed class CliAppTests : IDisposable
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
-    private readonly List<(ComparisonJob Job, SnapshotOptions Options, int MaxQueries)> _calls = [];
+    private readonly List<(ComparisonJob Job, SnapshotOptions Options, ExtractionGate Gate)> _calls = [];
 
-    private Task<CompareResult> Fake(ComparisonJob job, SnapshotOptions options, int maxQueries, CancellationToken ct)
+    private Task<CompareResult> Fake(ComparisonJob job, SnapshotOptions options, ExtractionGate gate, CancellationToken ct)
     {
-        _calls.Add((job, options, maxQueries));
+        lock (_calls) _calls.Add((job, options, gate));
         if (job.Name == "Broken") throw new InvalidOperationException("Login failed for user 'x'.\nsecond line");
         return Task.FromResult(SalesComparison());
     }
@@ -54,13 +54,13 @@ public sealed class CliAppTests : IDisposable
     {
         var (code, output, _) = await Run("compare", "-s", Dev, "-t", Prod, "--case-sensitive", "--max-queries", "3");
 
-        Assert.Equal(CliApp.Completed, code);
+        Assert.Equal(CliApp.DifferencesFound, code);
         Assert.Contains("Equal          : 1", output);
         Assert.Contains("Added          : 2", output);
         Assert.Contains("+ Table [dbo].[Invoice]", output);
         Assert.Contains("- Procedure [dbo].[LegacyReport]", output);
         Assert.True(_calls.Single().Options.CaseSensitiveNames);
-        Assert.Equal(3, _calls.Single().MaxQueries);
+        Assert.Equal(3, _calls.Single().Gate.MaxConcurrent);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class CliAppTests : IDisposable
 
         var (code, output, _) = await Run("script", "-s", Dev, "-t", Prod, "--out", path);
 
-        Assert.Equal(CliApp.Completed, code);
+        Assert.Equal(CliApp.DifferencesFound, code);
         Assert.True(_calls.Single().Options.KeepDisplayScripts);
         var sql = await File.ReadAllTextAsync(path);
         Assert.Contains("CREATE TABLE [dbo].[Invoice]", sql);
@@ -115,7 +115,7 @@ public sealed class CliAppTests : IDisposable
 
         var (code, _, _) = await Run("script", "-s", Dev, "-t", Prod, "--databases", "Sales,Billing", "--all", "-o", path);
 
-        Assert.Equal(CliApp.Completed, code);
+        Assert.Equal(CliApp.DifferencesFound, code);
         Assert.True(File.Exists(Path.Combine(_directory, "deploy.Sales.sql")));
         Assert.True(File.Exists(Path.Combine(_directory, "deploy.Billing.sql")));
     }
