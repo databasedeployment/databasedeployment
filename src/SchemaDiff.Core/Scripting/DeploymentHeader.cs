@@ -55,7 +55,7 @@ public static class DeploymentHeader
         List(sb, "Data loss steps in this script", script.DataLossSteps.Select(Step));
         List(sb, "Skipped", script.Skipped.Select(s => $"{s.Key}: {s.Reason}"));
         List(sb, "Not scripted, no generator for the object kind yet", script.OutOfScope.Select(k => k.ToString()));
-        List(sb, "Left out by the selection", script.Excluded.Select(k => k.ToString()));
+        if (options.ListExcluded) List(sb, "Left out by the selection", script.Excluded.Select(k => k.ToString()));
 
         sb.AppendLine("*/");
         return sb.ToString();

@@ -47,6 +47,12 @@ public sealed record DeploymentOptions
     /// <summary>Write <c>USE [target]</c> at the top, so the script cannot run against the wrong database.</summary>
     public bool UseTargetDatabase { get; init; } = true;
 
+    /// <summary>
+    /// List the differences left out by the selection in the header. A bidirectional script turns
+    /// it off, because there the other section carries those objects.
+    /// </summary>
+    public bool ListExcluded { get; init; } = true;
+
     /// <summary>First line of the header, so a rollback or a reverse section says what it is.</summary>
     public string Title { get; init; } = "SchemaDiff deployment script";
 
