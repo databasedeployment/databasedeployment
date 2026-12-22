@@ -30,6 +30,12 @@ public sealed record SnapshotOptions
     /// <summary>Ignore DATA_COMPRESSION differences on indexes and tables (SSDT: "Ignore data compression options").</summary>
     public bool IgnoreDataCompression { get; init; }
 
+    /// <summary>
+    /// Leave user statistics (CREATE STATISTICS) out of the comparison. Off by default: a DBA creates
+    /// them on purpose, and a missing statistic on the target can change query plans.
+    /// </summary>
+    public bool IgnoreStatistics { get; init; }
+
     /// <summary>Ignore SET ANSI_NULLS differences (SSDT: "Ignore ANSI NULLS").</summary>
     public bool IgnoreAnsiNulls { get; init; }
 
@@ -41,6 +47,9 @@ public sealed record SnapshotOptions
 
     /// <summary>Ignore the enabled or disabled state of DML triggers (SSDT: "Ignore DML trigger state").</summary>
     public bool IgnoreDmlTriggerState { get; init; }
+
+    /// <summary>Leave database level DDL triggers out of the comparison entirely.</summary>
+    public bool IgnoreDdlTriggers { get; init; }
 
     /// <summary>Compare columns by name instead of by definition order.</summary>
     public bool IgnoreColumnOrder { get; init; }
@@ -66,6 +75,18 @@ public sealed record SnapshotOptions
     public bool CaseSensitiveColumnNames { get; init; }
 
     /// <summary>
+    /// Leave extended properties (MS_Description and others) out of the comparison. Off by default:
+    /// in a documented database they are real schema differences, and SSDT compares them as well.
+    /// </summary>
+    public bool IgnoreExtendedProperties { get; init; }
+
+    /// <summary>
+    /// Leave security out of the comparison: roles, role memberships, users and object, schema and
+    /// database permissions. Off by default, SSDT compares them as well.
+    /// </summary>
+    public bool IgnorePermissions { get; init; }
+
+    /// <summary>
     /// Also produce and keep the full text of objects (original body for modules, a CREATE
     /// script for tables). Not needed for comparison, only for a readable diff in the UI.
     /// Memory cost grows with the schema, so it is off by default.
@@ -80,8 +101,14 @@ public sealed record SnapshotOptions
 /// The canonical text has to be deterministic: the same schema must give byte for byte the
 /// same output, otherwise the hash comparison reports false differences.
 /// </summary>
-internal static class SnapshotBuilder
+internal static partial class SnapshotBuilder
 {
+    /// <summary>
+    /// Synthetic object that carries database level extended properties, permissions and scoped
+    /// configurations. Its name is fixed instead of the database name, which differs between environments.
+    /// </summary>
+    internal static readonly ObjectKey DatabaseKey = new(string.Empty, "(database)", ObjectKind.Database);
+
     public static DatabaseSnapshot Build(
         CatalogSet catalog, ExtractionReport report, SnapshotOptions options, CompareProgress? progress = null)
     {
@@ -164,6 +191,27 @@ internal static class SnapshotBuilder
             ? []
             : catalog.IndexExtras.ToDictionary(e => Pair(e.ObjectId, e.IndexId));
 
+        // A failed statistics query means "could not read", not "there are none". Treating the class as
+        // empty would produce DROP statements for statistics that exist on the target, so it is left out.
+        var statisticsUnreadable =
+            report.FailedQueries.Contains("statistics") || report.FailedQueries.Contains("statisticColumns");
+        if (statisticsUnreadable)
+        {
+            report.Warnings.Add(
+                "User statistics could not be read and were left out of the comparison, " +
+                "so no statistic is reported as missing on either side.");
+        }
+        var statisticsBy = statisticsUnreadable ? [] : GroupBy(catalog.Statistics, s => s.ObjectId);
+        var statisticColumnsBy = statisticsUnreadable
+            ? []
+            : GroupBy(catalog.StatisticColumns, s => Pair(s.ObjectId, s.StatsId));
+
+        var xmlIndexesBy = GroupBy(catalog.XmlIndexes, i => i.ObjectId);
+        var spatialIndexesBy = GroupBy(catalog.SpatialIndexes, i => i.ObjectId);
+        var fullTextById = catalog.FullTextIndexes
+            .GroupBy(f => f.ObjectId).ToDictionary(g => g.Key, g => g.First());
+        var fullTextColumnsBy = GroupBy(catalog.FullTextIndexColumns, f => f.ObjectId);
+
         var checksBy = GroupBy(catalog.CheckConstraints, c => c.ParentObjectId);
         var foreignKeysBy = GroupBy(catalog.ForeignKeys, f => f.ParentObjectId);
         var fkColumnsBy = GroupBy(catalog.ForeignKeyColumns, f => f.ConstraintObjectId);
@@ -174,6 +222,8 @@ internal static class SnapshotBuilder
                 keyConstraintByIndex[Pair(kc.ParentObjectId, indexId)] = kc;
 
         var modulesById = catalog.Modules.ToDictionary(m => m.ObjectId);
+        var synonymsById = catalog.Synonyms.ToDictionary(s => s.ObjectId);
+        var sequencesById = catalog.Sequences.ToDictionary(s => s.ObjectId);
         var triggersById = catalog.Triggers.ToDictionary(t => t.ObjectId);
         var rowCountsById = catalog.RowCounts.ToDictionary(r => r.ObjectId, r => r.Rows);
         var temporalById = catalog.Temporal.ToDictionary(t => t.ObjectId);
@@ -221,6 +271,20 @@ internal static class SnapshotBuilder
         var comparer = ObjectKeyComparer.CaseInsensitive;
         var objects = new Dictionary<ObjectKey, ObjectSnapshot>(catalog.Objects.Count + catalog.Schemas.Count, comparer);
 
+        // Extended properties and permissions are parts of the object they belong to, so adding or
+        // changing one makes that object Changed. Each host gets one canonical part of each kind.
+        var extendedByHost = options.IgnoreExtendedProperties
+            ? new Dictionary<ObjectKey, string>(comparer)
+            : BuildExtendedProperties(catalog, keyById, columnNames, comparer);
+
+        var permissionScriptsByHost = new Dictionary<ObjectKey, List<string>>(comparer);
+        var permissionsByHost = options.IgnorePermissions
+            ? new Dictionary<ObjectKey, string>(comparer)
+            : BuildPermissions(catalog, keyById, columnNames, comparer, permissionScriptsByHost);
+
+        objects[DatabaseKey] = BuildDatabaseObject(
+            catalog, extendedByHost, permissionsByHost, permissionScriptsByHost, options);
+
         foreach (var schema in catalog.Schemas)
         {
             var key = new ObjectKey(schema.Name, schema.Name, ObjectKind.Schema);
@@ -230,9 +294,20 @@ internal static class SnapshotBuilder
             SetPart(snapshot, "definition", $"schema|{schemaCanonicalName}");
             // Show a readable script in the detail panel instead of the raw "schema|RPT" text.
             if (options.KeepDisplayScripts) snapshot.DisplayScript = $"CREATE SCHEMA [{schema.Name}];";
+            SetPart(snapshot, "extendedProperties", extendedByHost.GetValueOrDefault(key, string.Empty));
+            SetPart(snapshot, "permissions", permissionsByHost.GetValueOrDefault(key, string.Empty));
             Finalize(snapshot);
             objects[key] = snapshot;
         }
+
+        if (!options.IgnorePermissions) AddPrincipals(catalog, objects, extendedByHost, options);
+        AddTypes(catalog, keyById, objects, options);
+        AddPartitioning(catalog, objects, options);
+        AddXmlSchemaCollections(catalog, objects, options);
+        AddPlanGuides(catalog, objects, options);
+        AddLegacyRulesAndDefaults(catalog, objects, norm, options);
+        AddFullTextObjects(catalog, objects, options);
+        if (!options.IgnoreDdlTriggers) AddDdlTriggers(catalog, objects, norm, options);
 
         var uncertainTables = 0;
         foreach (var obj in catalog.Objects)
@@ -256,9 +331,25 @@ internal static class SnapshotBuilder
                         snapshot.CheckDefinitions = BuildCheckDefinitions(checksBy.GetValueOrDefault(obj.ObjectId), options);
                         snapshot.ForeignKeyDefinitions = BuildForeignKeyDefinitions(
                             foreignKeysBy.GetValueOrDefault(obj.ObjectId), fkColumnsBy, columnNames, keyById, options);
+                        snapshot.StatisticsDefinitions = BuildStatisticsDefinitions(
+                            obj.ObjectId, statisticsBy, statisticColumnsBy, columnNames, options);
+                        snapshot.FullTextIndex = BuildFullTextDefinition(
+                            obj.ObjectId, fullTextById, fullTextColumnsBy, columnNames);
+                        snapshot.XmlIndexes = BuildXmlIndexDefinitions(
+                            obj.ObjectId, xmlIndexesBy, indexColumnsBy, columnNames);
+                        snapshot.SpatialIndexes = BuildSpatialIndexDefinitions(
+                            obj.ObjectId, spatialIndexesBy, indexColumnsBy, columnNames);
                     }
                     SetPart(snapshot, "columns", BuildColumns(columnsBy.GetValueOrDefault(obj.ObjectId), xmlCollections, options));
                     SetPartFoldNames(snapshot, "indexes", BuildIndexes(obj.ObjectId, indexesBy, indexColumnsBy, keyConstraintByIndex, canonicalColumnNames, indexExtrasBy, indexPlacement, options), options);
+                    SetPartFoldNames(snapshot, "statistics", BuildStatistics(obj.ObjectId, statisticsBy, statisticColumnsBy, canonicalColumnNames, options), options);
+                    SetPart(snapshot, "fullText", BuildFullText(obj.ObjectId, fullTextById, fullTextColumnsBy, canonicalColumnNames));
+                    SetPartFoldNames(snapshot, "xmlIndexes", JoinSorted(
+                        BuildXmlIndexDefinitions(obj.ObjectId, xmlIndexesBy, indexColumnsBy, canonicalColumnNames)
+                            .Select(XmlIndexCanonical)), options);
+                    SetPartFoldNames(snapshot, "spatialIndexes", JoinSorted(
+                        BuildSpatialIndexDefinitions(obj.ObjectId, spatialIndexesBy, indexColumnsBy, canonicalColumnNames)
+                            .Select(SpatialIndexCanonical)), options);
                     SetPartFoldNames(snapshot, "checks", BuildChecks(checksBy.GetValueOrDefault(obj.ObjectId), options), options);
                     SetPartFoldNames(snapshot, "foreignKeys", BuildForeignKeys(foreignKeysBy.GetValueOrDefault(obj.ObjectId), fkColumnsBy, canonicalColumnNames, keyById, options), options);
                     if (temporalById.TryGetValue(obj.ObjectId, out var temporal))
@@ -290,6 +381,9 @@ internal static class SnapshotBuilder
                     // the hash, which is also what SSDT does. The real difference is caught when the base
                     // table or view is compared.
                     SetPartFoldNames(snapshot, "indexes", BuildIndexes(obj.ObjectId, indexesBy, indexColumnsBy, keyConstraintByIndex, canonicalColumnNames, indexExtrasBy, indexPlacement, options), options);
+                    // An indexed view can carry user statistics as well. Their difference is made visible
+                    // here, the script goes through the drop and create of the view itself.
+                    SetPartFoldNames(snapshot, "statistics", BuildStatistics(obj.ObjectId, statisticsBy, statisticColumnsBy, canonicalColumnNames, options), options);
                     break;
 
                 case ObjectKind.Trigger:
@@ -312,7 +406,29 @@ internal static class SnapshotBuilder
                 case ObjectKind.TableFunction:
                     ApplyModule(snapshot, obj.ObjectId, modulesById, normalizedBodies, options);
                     break;
+
+                case ObjectKind.Synonym:
+                    if (synonymsById.TryGetValue(obj.ObjectId, out var synonym))
+                    {
+                        SetPart(snapshot, "definition", $"synonym|base={synonym.BaseObjectName}");
+                        if (options.KeepDisplayScripts)
+                            snapshot.DisplayScript = $"CREATE SYNONYM [{key.Schema}].[{key.Name}] FOR {synonym.BaseObjectName};";
+                    }
+                    else SetPart(snapshot, "definition", MarkIncomparable(snapshot, "no row in sys.synonyms"));
+                    break;
+
+                case ObjectKind.Sequence:
+                    if (sequencesById.TryGetValue(obj.ObjectId, out var sequence))
+                    {
+                        SetPart(snapshot, "definition", BuildSequence(sequence));
+                        if (options.KeepDisplayScripts) snapshot.DisplayScript = RenderSequence(key, sequence);
+                    }
+                    else SetPart(snapshot, "definition", MarkIncomparable(snapshot, "no row in sys.sequences"));
+                    break;
             }
+
+            SetPart(snapshot, "extendedProperties", extendedByHost.GetValueOrDefault(key, string.Empty));
+            SetPart(snapshot, "permissions", permissionsByHost.GetValueOrDefault(key, string.Empty));
 
             Finalize(snapshot);
             objects[key] = snapshot;
@@ -591,6 +707,186 @@ internal static class SnapshotBuilder
         return string.Join('\n', lines);
     }
 
+    /// <summary>
+    /// Canonical text of the user statistics of a table or view. The column order (stats_column_id)
+    /// is kept: the first column carries the histogram, so another order is really another statistic.
+    /// </summary>
+    private static string BuildStatistics(
+        int objectId,
+        Dictionary<int, List<StatisticRow>> statisticsBy,
+        Dictionary<long, List<StatisticColumnRow>> statisticColumnsBy,
+        Dictionary<long, string> columnNames,
+        SnapshotOptions options)
+    {
+        if (options.IgnoreStatistics) return string.Empty;
+        if (!statisticsBy.TryGetValue(objectId, out var statistics) || statistics.Count == 0) return string.Empty;
+
+        var lines = statistics.Select(st =>
+        {
+            var columns = StatisticColumnNames(objectId, st.StatsId, statisticColumnsBy, columnNames);
+            var filter = st.FilterDefinition is not null
+                ? $"|filter={NormalizeExpression(st.FilterDefinition, options)}"
+                : string.Empty;
+            return $"stat|{st.Name}|cols={string.Join(',', columns)}{filter}" +
+                   $"|noRecompute={Flag(st.NoRecompute)}|incremental={Flag(st.IsIncremental)}";
+        }).ToList();
+
+        lines.Sort(StringComparer.Ordinal);
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>Columns of a statistic in definition order (stats_column_id).</summary>
+    private static List<string> StatisticColumnNames(
+        int objectId, int statsId,
+        Dictionary<long, List<StatisticColumnRow>> statisticColumnsBy,
+        Dictionary<long, string> columnNames) =>
+        (statisticColumnsBy.GetValueOrDefault(Pair(objectId, statsId)) ?? [])
+            .OrderBy(c => c.StatsColumnId)
+            .Select(c => Column(columnNames, objectId, c.ColumnId))
+            .ToList();
+
+    private static string JoinSorted(IEnumerable<string> lines)
+    {
+        var ordered = lines.ToList();
+        ordered.Sort(StringComparer.Ordinal);
+        return string.Join('\n', ordered);
+    }
+
+    private static string XmlIndexCanonical(XmlIndexDefinition x) =>
+        $"xmlIdx|{x.Name}|col={x.Column}|primary={Flag(x.IsPrimary)}" +
+        $"|for={x.SecondaryType ?? "-"}|using={x.PrimaryIndexName ?? "-"}";
+
+    private static string SpatialIndexCanonical(SpatialIndexDefinition s)
+    {
+        var box = s.HasBoundingBox
+            ? $"|box={Num(s.BoundingXMin)},{Num(s.BoundingYMin)},{Num(s.BoundingXMax)},{Num(s.BoundingYMax)}"
+            : string.Empty;
+        var grids = s.IsAutoGrid || s.Level1 is null
+            ? string.Empty
+            : $"|grids={s.Level1},{s.Level2},{s.Level3},{s.Level4}";
+        return $"spatialIdx|{s.Name}|col={s.Column}|using={s.Tessellation}{box}{grids}" +
+               $"|cells={s.CellsPerObject?.ToString(CultureInfo.InvariantCulture) ?? "-"}";
+    }
+
+    private static string Num(double? value) =>
+        (value ?? 0).ToString("0.############################", CultureInfo.InvariantCulture);
+
+    private static List<XmlIndexDefinition> BuildXmlIndexDefinitions(
+        int objectId,
+        Dictionary<int, List<XmlIndexRow>> xmlIndexesBy,
+        Dictionary<long, List<IndexColumnRow>> indexColumnsBy,
+        Dictionary<long, string> columnNames)
+    {
+        var result = new List<XmlIndexDefinition>();
+        foreach (var index in xmlIndexesBy.GetValueOrDefault(objectId) ?? [])
+        {
+            var column = SingleIndexColumn(objectId, index.IndexId, indexColumnsBy, columnNames);
+            if (column is null) continue;
+            var primary = index.UsingXmlIndexId is null;
+            // A secondary index whose primary could not be read would give an invalid script.
+            if (!primary && (index.PrimaryIndexName is null || index.SecondaryType is null)) continue;
+            result.Add(new XmlIndexDefinition(index.Name, column, primary, index.SecondaryType, index.PrimaryIndexName));
+        }
+        return result;
+    }
+
+    private static List<SpatialIndexDefinition> BuildSpatialIndexDefinitions(
+        int objectId,
+        Dictionary<int, List<SpatialIndexRow>> spatialIndexesBy,
+        Dictionary<long, List<IndexColumnRow>> indexColumnsBy,
+        Dictionary<long, string> columnNames)
+    {
+        var result = new List<SpatialIndexDefinition>();
+        foreach (var index in spatialIndexesBy.GetValueOrDefault(objectId) ?? [])
+        {
+            var column = SingleIndexColumn(objectId, index.IndexId, indexColumnsBy, columnNames);
+            if (column is null) continue;
+            result.Add(new SpatialIndexDefinition(
+                index.Name, column, index.TessellationScheme,
+                index.BoundingXMin, index.BoundingYMin, index.BoundingXMax, index.BoundingYMax,
+                index.Level1, index.Level2, index.Level3, index.Level4, index.CellsPerObject));
+        }
+        return result;
+    }
+
+    /// <summary>XML and spatial indexes are on a single column. Without it the index cannot be scripted.</summary>
+    private static string? SingleIndexColumn(
+        int objectId, int indexId,
+        Dictionary<long, List<IndexColumnRow>> indexColumnsBy,
+        Dictionary<long, string> columnNames)
+    {
+        var first = (indexColumnsBy.GetValueOrDefault(Pair(objectId, indexId)) ?? [])
+            .OrderBy(c => c.KeyOrdinal).FirstOrDefault();
+        return first is null ? null : Column(columnNames, objectId, first.ColumnId);
+    }
+
+    /// <summary>
+    /// Canonical text of the full-text index of a table. When the KEY INDEX or the catalog name could
+    /// not be read the part is left out. Half a canonical text is worse than a missing one, it would
+    /// produce a false difference.
+    /// </summary>
+    private static string BuildFullText(
+        int objectId,
+        Dictionary<int, FullTextIndexRow> fullTextById,
+        Dictionary<int, List<FullTextIndexColumnRow>> fullTextColumnsBy,
+        Dictionary<long, string> columnNames)
+    {
+        if (!fullTextById.TryGetValue(objectId, out var ft)) return string.Empty;
+        if (ft.KeyIndexName is null || ft.CatalogName is null) return string.Empty;
+
+        var columns = FullTextColumns(objectId, fullTextColumnsBy, columnNames)
+            .Select(c => c.TypeColumn is null
+                ? $"{c.Column}@{c.LanguageId.ToString(CultureInfo.InvariantCulture)}"
+                : $"{c.Column}>{c.TypeColumn}@{c.LanguageId.ToString(CultureInfo.InvariantCulture)}");
+
+        return $"ft|{ft.KeyIndexName}|catalog={ft.CatalogName}|cols={string.Join(',', columns)}" +
+               $"|changeTracking={ChangeTracking(ft)}|stoplist={Stoplist(ft)}|enabled={Flag(ft.IsEnabled)}";
+    }
+
+    private static FullTextIndexDefinition? BuildFullTextDefinition(
+        int objectId,
+        Dictionary<int, FullTextIndexRow> fullTextById,
+        Dictionary<int, List<FullTextIndexColumnRow>> fullTextColumnsBy,
+        Dictionary<long, string> columnNames)
+    {
+        if (!fullTextById.TryGetValue(objectId, out var ft)) return null;
+        if (ft.KeyIndexName is null || ft.CatalogName is null) return null;
+
+        var columns = FullTextColumns(objectId, fullTextColumnsBy, columnNames);
+        if (columns.Count == 0) return null;
+
+        return new FullTextIndexDefinition(
+            ft.KeyIndexName, ft.CatalogName, columns, ChangeTracking(ft), Stoplist(ft), ft.IsEnabled);
+    }
+
+    private static List<FullTextIndexColumn> FullTextColumns(
+        int objectId,
+        Dictionary<int, List<FullTextIndexColumnRow>> fullTextColumnsBy,
+        Dictionary<long, string> columnNames) =>
+        (fullTextColumnsBy.GetValueOrDefault(objectId) ?? [])
+            .OrderBy(c => c.ColumnId)
+            .Select(c => new FullTextIndexColumn(
+                Column(columnNames, objectId, c.ColumnId),
+                c.TypeColumnId == 0 ? null : Column(columnNames, objectId, c.TypeColumnId),
+                c.LanguageId))
+            .ToList();
+
+    private static string ChangeTracking(FullTextIndexRow ft) =>
+        ft.ChangeTracking?.ToUpperInvariant() switch
+        {
+            "AUTO" => "AUTO",
+            "MANUAL" => "MANUAL",
+            _ => "OFF",
+        };
+
+    /// <summary>stoplist_id: NULL is OFF, 0 is SYSTEM, otherwise the name of a user stoplist.</summary>
+    private static string Stoplist(FullTextIndexRow ft) => ft.StoplistId switch
+    {
+        null => "OFF",
+        0 => "SYSTEM",
+        _ => ft.StoplistName ?? "SYSTEM",
+    };
+
     private static string BuildChecks(List<CheckConstraintRow>? checks, SnapshotOptions options)
     {
         if (checks is null || checks.Count == 0) return string.Empty;
@@ -698,6 +994,26 @@ internal static class SnapshotBuilder
                 indexPlacement.GetValueOrDefault(pairKey)));
         }
 
+        return result;
+    }
+
+    private static List<StatisticsDefinition> BuildStatisticsDefinitions(
+        int objectId,
+        Dictionary<int, List<StatisticRow>> statisticsBy,
+        Dictionary<long, List<StatisticColumnRow>> statisticColumnsBy,
+        Dictionary<long, string> columnNames,
+        SnapshotOptions options)
+    {
+        var result = new List<StatisticsDefinition>();
+        if (options.IgnoreStatistics) return result;
+
+        foreach (var st in statisticsBy.GetValueOrDefault(objectId) ?? [])
+        {
+            var columns = StatisticColumnNames(objectId, st.StatsId, statisticColumnsBy, columnNames);
+            // A statistic always has columns. When they could not be read it is skipped, not scripted empty.
+            if (columns.Count == 0) continue;
+            result.Add(new StatisticsDefinition(st.Name, columns, st.FilterDefinition, st.NoRecompute, st.IsIncremental));
+        }
         return result;
     }
 

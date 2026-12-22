@@ -68,6 +68,50 @@ internal sealed class IntegrationDatabase : IAsyncDisposable
         return database;
     }
 
+    /// <summary>
+    /// Runs a script from tests/fixtures that creates its own database (DROP, CREATE and USE), with the
+    /// database name in the script replaced by a unique one, so parallel runs never share a database.
+    /// </summary>
+    public static async Task<IntegrationDatabase> FromFixtureAsync(string fixture, string databaseInScript, string label)
+    {
+        var server = ServerConnectionString
+            ?? throw new InvalidOperationException($"{Variable} is not set.");
+        var name = $"SchemaDiffTest_{label}_{Guid.NewGuid().ToString("N")[..12]}";
+        var script = (await File.ReadAllTextAsync(Path.Combine(FixturesDirectory(), fixture)))
+            .Replace(databaseInScript, name, StringComparison.Ordinal);
+
+        var connectionString = new SqlConnectionStringBuilder(server) { InitialCatalog = name }.ConnectionString;
+        var database = new IntegrationDatabase(name, connectionString);
+        try
+        {
+            var master = new SqlConnectionStringBuilder(server) { InitialCatalog = "master" }.ConnectionString;
+            await using var connection = new SqlConnection(master);
+            await connection.OpenAsync();
+            foreach (var batch in Batches(script))
+            {
+                await using var command = new SqlCommand(batch, connection) { CommandTimeout = 120 };
+                await command.ExecuteNonQueryAsync();
+            }
+        }
+        catch
+        {
+            await database.DisposeAsync();
+            throw;
+        }
+        return database;
+    }
+
+    /// <summary>tests/fixtures of the repository, found by walking up from the test binaries.</summary>
+    private static string FixturesDirectory()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "SchemaDiff.sln")))
+                return Path.Combine(dir.FullName, "tests", "fixtures");
+        }
+        throw new DirectoryNotFoundException("SchemaDiff.sln was not found above the test directory.");
+    }
+
     /// <summary>Runs a script in this database. Batches are separated by lines that only contain GO.</summary>
     public async Task ExecuteAsync(string script)
     {

@@ -28,5 +28,5 @@ Run with `--source` = `SchemaDiff_Dev`, `--target` = `SchemaDiff_Prod`.
 A false positive here is as much a failure as a missed difference. An engineer who
 sees noise in the report stops trusting the tool and goes back to SSDT.
 
-Sequences and synonyms are compared once the remaining object classes arrive with WBS-4.3.
-Until then they must simply not appear in the result.
+Sequences and synonyms are compared since WBS-4.3. Both are identical in the two fixtures, so they
+are counted as equal and must not appear in the result.

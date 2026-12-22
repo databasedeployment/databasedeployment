@@ -29,7 +29,7 @@ internal static class Sql
         FROM sys.objects AS o
         INNER JOIN sys.schemas AS s ON s.schema_id = o.schema_id
         WHERE o.is_ms_shipped = 0
-          AND o.type IN ('U','V','P','FN','IF','TF','TR')
+          AND o.type IN ('U','V','P','FN','IF','TF','TR','SN','SO')
           AND o.object_id NOT IN (SELECT ht.object_id FROM sys.tables AS ht WHERE ht.temporal_type = 1)
           -- SSMS database diagram support objects (sysdiagrams, fn_diagramobjects, sp_*diagram)
           -- carry the microsoft_database_tools_support extended property. SSDT skips them and so do we.

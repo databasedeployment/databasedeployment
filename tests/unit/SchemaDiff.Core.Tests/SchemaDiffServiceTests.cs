@@ -29,7 +29,8 @@ public class SchemaDiffServiceTests
 
         Assert.Equal("dev", result.Source.Database);
         Assert.Equal("prod", result.Target.Database);
-        Assert.Equal(1, result.EqualCount);
+        // The shared procedure and the synthetic database object.
+        Assert.Equal(2, result.EqualCount);
         Assert.Equal("OnlyInDev", Assert.Single(result.Differences, d => d.Kind == DiffKind.Added).Key.Name);
         Assert.Equal("OnlyInProd", Assert.Single(result.Differences, d => d.Kind == DiffKind.Removed).Key.Name);
     }
