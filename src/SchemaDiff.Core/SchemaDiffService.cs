@@ -1,6 +1,7 @@
 using SchemaDiff.Core.Diff;
 using SchemaDiff.Core.Extraction;
 using SchemaDiff.Core.Model;
+using SchemaDiff.Core.Snapshots;
 
 namespace SchemaDiff.Core;
 
@@ -47,6 +48,87 @@ public static class SchemaDiffService
         await Task.WhenAll(sourceTask, targetTask);
 
         return CompareCatalogs(await sourceTask, await targetTask, options, progress);
+    }
+
+    /// <summary>
+    /// Extracts one database and writes its snapshot to a gzip compressed file (see <see cref="SnapshotFile"/>).
+    /// Display scripts are always kept, so deployment scripts can be generated from the file later.
+    /// </summary>
+    public static async Task<DatabaseSnapshot> ExportSnapshotAsync(
+        string connectionString,
+        string path,
+        SnapshotOptions? options = null,
+        ExtractionGate? gate = null,
+        CancellationToken ct = default)
+    {
+        options = (options ?? SnapshotOptions.Default) with { KeepDisplayScripts = true };
+        var snapshot = await CaptureAsync(connectionString, options, gate, ct);
+        await SnapshotFile.WriteAsync(path, snapshot, options, ct);
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Compares a live database with a snapshot file. The live side is built with the options stored in
+    /// the file, because hashes taken with different options cannot be compared. Passing options that
+    /// differ in anything but display scripts is an error.
+    /// </summary>
+    /// <param name="snapshotSide">Whether the file is the source or the target of the comparison.</param>
+    public static async Task<CompareResult> CompareWithSnapshotAsync(
+        string connectionString,
+        string snapshotPath,
+        SnapshotSide snapshotSide = SnapshotSide.Target,
+        SnapshotOptions? options = null,
+        ExtractionGate? gate = null,
+        CancellationToken ct = default,
+        CompareProgress? progress = null)
+    {
+        var stored = await SnapshotFile.ReadAsync(snapshotPath, ct);
+        var effective = ResolveSnapshotOptions(stored, options);
+
+        progress ??= CompareProgress.None;
+        var live = await new CatalogExtractor(gate).ExtractAsync(connectionString, ct, progress);
+        return CompareWithSnapshot(live, stored, snapshotSide, effective, progress);
+    }
+
+    /// <summary>
+    /// Builds the live snapshot from an extracted catalog and compares it with a loaded snapshot.
+    /// Kept apart from extraction so it can be tested without a database.
+    /// </summary>
+    internal static CompareResult CompareWithSnapshot(
+        (CatalogSet Catalog, ExtractionReport Report) live,
+        LoadedSnapshot stored,
+        SnapshotSide snapshotSide,
+        SnapshotOptions options,
+        CompareProgress? progress = null)
+    {
+        progress ??= CompareProgress.None;
+        progress.EnterPhase(ComparePhase.Building);
+        progress.AddBuildItems(live.Catalog.Modules.Count);
+        var liveSnapshot = SnapshotBuilder.Build(live.Catalog, live.Report, options, progress);
+
+        progress.EnterPhase(ComparePhase.Comparing);
+        var result = snapshotSide == SnapshotSide.Target
+            ? SchemaComparer.Compare(liveSnapshot, stored.Snapshot)
+            : SchemaComparer.Compare(stored.Snapshot, liveSnapshot);
+        progress.EnterPhase(ComparePhase.Done);
+        return result;
+    }
+
+    /// <summary>
+    /// The options for the live side: the stored ones, or the requested ones when they only differ in
+    /// <see cref="SnapshotOptions.KeepDisplayScripts"/>, which does not change any hash.
+    /// </summary>
+    internal static SnapshotOptions ResolveSnapshotOptions(LoadedSnapshot stored, SnapshotOptions? requested)
+    {
+        if (requested is null) return stored.Options;
+        if (requested with { KeepDisplayScripts = stored.Options.KeepDisplayScripts } != stored.Options)
+        {
+            throw new InvalidOperationException(
+                $"The snapshot of {stored.Header.Database} was taken with other comparison options, so its " +
+                "hashes cannot be compared with these. Leave the options out to use the ones stored in the " +
+                "snapshot, or take a new snapshot with these options.");
+        }
+        return requested;
     }
 
     /// <summary>
