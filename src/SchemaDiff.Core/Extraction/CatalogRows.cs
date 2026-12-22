@@ -86,6 +86,123 @@ internal sealed record DependencyRow(int ReferencingId, int ReferencedId);
 internal sealed record ExternalReferenceRow(
     string SourceSchema, string SourceName, string Server, string Database, string RefSchema, string RefEntity);
 
+internal sealed record SynonymRow(int ObjectId, string BaseObjectName);
+
+internal sealed record SequenceRow(
+    int ObjectId, string TypeName, byte Precision, byte Scale,
+    string? StartValue, string? Increment, string? MinValue, string? MaxValue,
+    bool IsCycling, bool IsCached, int? CacheSize);
+
+/// <summary>Database level DDL trigger (parent_class = 0). It has no schema and its name is unique.</summary>
+internal sealed record DdlTriggerRow(
+    string Name, bool IsDisabled, string? Definition, bool UsesAnsiNulls, bool UsesQuotedIdentifier);
+
+internal sealed record UserDefinedTypeRow(
+    int UserTypeId, string SchemaName, string Name, string BaseType,
+    short MaxLength, byte Precision, byte Scale, bool IsNullable, string? Collation);
+
+internal sealed record TableTypeRow(int UserTypeId, string SchemaName, string Name, int TypeTableObjectId);
+
+internal sealed record TableTypeColumnRow(
+    int ObjectId, int ColumnId, string Name, string TypeSchema, string TypeName,
+    short MaxLength, byte Precision, byte Scale, bool IsNullable, string? Collation,
+    bool IsIdentity, bool IsComputed, string? DefaultDefinition = null);
+
+/// <summary>A module that takes a table type as a parameter.</summary>
+internal sealed record TableTypeDependentRow(int UserTypeId, int ObjectId);
+
+/// <summary>PRIMARY KEY, UNIQUE or inline index of a table type. The constraint name is usually system generated.</summary>
+internal sealed record TableTypeIndexRow(
+    int ObjectId, int IndexId, string? Name, string TypeDesc,
+    bool IsUnique, bool IsPrimaryKey, bool IsUniqueConstraint,
+    string? ConstraintName, bool? ConstraintIsSystemNamed);
+
+internal sealed record TableTypeCheckRow(
+    int ObjectId, string Name, bool IsSystemNamed, string? Definition);
+
+internal sealed record PartitionFunctionRow(
+    int FunctionId, string Name, bool BoundaryOnRight, string? InputType);
+
+internal sealed record PartitionRangeValueRow(int FunctionId, int BoundaryId, string? Value);
+
+internal sealed record PartitionSchemeRow(int SchemeId, string Name, string FunctionName);
+
+internal sealed record PartitionSchemeFileRow(int SchemeId, int DestinationId, string Filegroup);
+
+internal sealed record XmlSchemaNamespaceRow(int CollectionId, string Namespace);
+
+internal sealed record XmlSchemaContentRow(int CollectionId, string? Content);
+
+/// <summary>A null <paramref name="UsingXmlIndexId"/> marks a primary XML index. Otherwise it is a
+/// secondary index of the primary named <paramref name="PrimaryIndexName"/>.</summary>
+internal sealed record XmlIndexRow(
+    int ObjectId, int IndexId, string Name, int? UsingXmlIndexId,
+    string? SecondaryType, string? PrimaryIndexName);
+
+internal sealed record SpatialIndexRow(
+    int ObjectId, int IndexId, string Name, string TessellationScheme,
+    double? BoundingXMin, double? BoundingYMin, double? BoundingXMax, double? BoundingYMax,
+    string? Level1, string? Level2, string? Level3, string? Level4, int? CellsPerObject);
+
+/// <summary>
+/// A statistic created with CREATE STATISTICS. Auto created statistics and the statistics behind an
+/// index are not a schema difference and the query does not return them.
+/// </summary>
+internal sealed record StatisticRow(
+    int ObjectId, int StatsId, string Name, bool NoRecompute, string? FilterDefinition, bool IsIncremental);
+
+internal sealed record StatisticColumnRow(int ObjectId, int StatsId, int StatsColumnId, int ColumnId);
+
+internal sealed record FullTextCatalogRow(
+    int CatalogId, string Name, bool AccentSensitive, bool IsDefault);
+
+internal sealed record FullTextStoplistRow(int StoplistId, string Name);
+
+internal sealed record FullTextStopwordRow(int StoplistId, string Stopword, int LanguageId);
+
+/// <summary>A table has at most one full-text index. <paramref name="StoplistId"/> is null for OFF,
+/// 0 for SYSTEM, otherwise <paramref name="StoplistName"/> names the stoplist.</summary>
+internal sealed record FullTextIndexRow(
+    int ObjectId, string? KeyIndexName, string? CatalogName, bool IsEnabled,
+    string? ChangeTracking, int? StoplistId, string? StoplistName);
+
+internal sealed record FullTextIndexColumnRow(
+    int ObjectId, int ColumnId, int TypeColumnId, int LanguageId);
+
+internal sealed record RoleRow(int PrincipalId, string Name, string? Owner, bool IsFixed = false);
+
+internal sealed record RoleMemberRow(int RolePrincipalId, string? MemberName);
+
+/// <summary>Database user. Type is S for SQL, U for a Windows user, G for a Windows group, E or X for external.</summary>
+internal sealed record UserRow(string Name, string Type, string? DefaultSchema, int PrincipalId = 0);
+
+/// <summary>Class 0 is the database, 1 an object or column, 3 a schema. State is GRANT,
+/// GRANT_WITH_GRANT_OPTION or DENY.</summary>
+internal sealed record PermissionRow(
+    byte Class, int MajorId, int MinorId, string PermissionName, string State, string? Grantee);
+
+internal sealed record ParameterRow(int ObjectId, int ParameterId, string Name);
+
+/// <summary>
+/// Class 0 is the database, 1 an object (minor 0) or column (minor = column_id), 2 a parameter,
+/// 3 a schema, 4 a database principal and 7 an index (minor = index_id).
+/// </summary>
+internal sealed record ExtendedPropertyRow(
+    byte Class, int MajorId, int MinorId, string Name, string? Value);
+
+/// <summary>Plan guide. The scope module is kept by name because object ids are environment specific.</summary>
+internal sealed record PlanGuideRow(
+    int PlanGuideId, string Name, bool IsDisabled, string ScopeType,
+    string? ScopeSchema, string? ScopeObject, string? ScopeBatch,
+    string? Parameters, string? Hints, string? QueryText);
+
+internal sealed record DatabaseScopedConfigurationRow(
+    int ConfigurationId, string Name, string? Value, string? ValueForSecondary);
+
+/// <summary>Legacy CREATE RULE (type R) or CREATE DEFAULT (type D) object.</summary>
+internal sealed record LegacyRuleDefaultRow(
+    int ObjectId, string SchemaName, string Name, string Type, string? Definition);
+
 /// <summary>SqlDataReader helpers. Readers use SequentialAccess, so every mapper has to
 /// read the ordinals in increasing order.</summary>
 internal static class Rdr
