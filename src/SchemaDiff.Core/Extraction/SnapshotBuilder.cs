@@ -42,6 +42,9 @@ public sealed record SnapshotOptions
     /// <summary>Ignore the enabled or disabled state of DML triggers (SSDT: "Ignore DML trigger state").</summary>
     public bool IgnoreDmlTriggerState { get; init; }
 
+    /// <summary>Leave database level DDL triggers out of the comparison entirely.</summary>
+    public bool IgnoreDdlTriggers { get; init; }
+
     /// <summary>Compare columns by name instead of by definition order.</summary>
     public bool IgnoreColumnOrder { get; init; }
 
@@ -80,7 +83,7 @@ public sealed record SnapshotOptions
 /// The canonical text has to be deterministic: the same schema must give byte for byte the
 /// same output, otherwise the hash comparison reports false differences.
 /// </summary>
-internal static class SnapshotBuilder
+internal static partial class SnapshotBuilder
 {
     public static DatabaseSnapshot Build(
         CatalogSet catalog, ExtractionReport report, SnapshotOptions options, CompareProgress? progress = null)
@@ -174,6 +177,8 @@ internal static class SnapshotBuilder
                 keyConstraintByIndex[Pair(kc.ParentObjectId, indexId)] = kc;
 
         var modulesById = catalog.Modules.ToDictionary(m => m.ObjectId);
+        var synonymsById = catalog.Synonyms.ToDictionary(s => s.ObjectId);
+        var sequencesById = catalog.Sequences.ToDictionary(s => s.ObjectId);
         var triggersById = catalog.Triggers.ToDictionary(t => t.ObjectId);
         var rowCountsById = catalog.RowCounts.ToDictionary(r => r.ObjectId, r => r.Rows);
         var temporalById = catalog.Temporal.ToDictionary(t => t.ObjectId);
@@ -233,6 +238,14 @@ internal static class SnapshotBuilder
             Finalize(snapshot);
             objects[key] = snapshot;
         }
+
+        AddTypes(catalog, keyById, objects, options);
+        AddPartitioning(catalog, objects, options);
+        AddXmlSchemaCollections(catalog, objects, options);
+        AddPlanGuides(catalog, objects, options);
+        AddLegacyRulesAndDefaults(catalog, objects, norm, options);
+        AddFullTextObjects(catalog, objects, options);
+        if (!options.IgnoreDdlTriggers) AddDdlTriggers(catalog, objects, norm, options);
 
         var uncertainTables = 0;
         foreach (var obj in catalog.Objects)
@@ -311,6 +324,25 @@ internal static class SnapshotBuilder
                 case ObjectKind.InlineTableFunction:
                 case ObjectKind.TableFunction:
                     ApplyModule(snapshot, obj.ObjectId, modulesById, normalizedBodies, options);
+                    break;
+
+                case ObjectKind.Synonym:
+                    if (synonymsById.TryGetValue(obj.ObjectId, out var synonym))
+                    {
+                        SetPart(snapshot, "definition", $"synonym|base={synonym.BaseObjectName}");
+                        if (options.KeepDisplayScripts)
+                            snapshot.DisplayScript = $"CREATE SYNONYM [{key.Schema}].[{key.Name}] FOR {synonym.BaseObjectName};";
+                    }
+                    else SetPart(snapshot, "definition", MarkIncomparable(snapshot, "no row in sys.synonyms"));
+                    break;
+
+                case ObjectKind.Sequence:
+                    if (sequencesById.TryGetValue(obj.ObjectId, out var sequence))
+                    {
+                        SetPart(snapshot, "definition", BuildSequence(sequence));
+                        if (options.KeepDisplayScripts) snapshot.DisplayScript = RenderSequence(key, sequence);
+                    }
+                    else SetPart(snapshot, "definition", MarkIncomparable(snapshot, "no row in sys.sequences"));
                     break;
             }
 
