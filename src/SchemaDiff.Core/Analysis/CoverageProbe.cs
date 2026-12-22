@@ -51,7 +51,7 @@ public static class CoverageProbe
 {
     internal const string UnreadableModulesItem = "Encrypted or unreadable modules";
 
-    // Covered reflects what the catalog extraction reads today. Classes that are not covered yet
+    // Covered reflects what the catalog extraction reads and compares. Classes that are not covered
     // are probed as well, and a count above zero puts them on the gap list.
     internal static readonly (string Category, string Item, bool Covered, string Sql)[] Probes =
     [
@@ -59,7 +59,6 @@ public static class CoverageProbe
         ("Schema", "Schemas", true, "SELECT COUNT(*) FROM sys.schemas WHERE schema_id > 4 AND schema_id < 16384"),
         ("Table", "Tables", true, "SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped = 0"),
         ("Table", "Columns", true, "SELECT COUNT(*) FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id WHERE o.is_ms_shipped = 0"),
-        // XML (3) and spatial (4) indexes are not read by the index query and have their own probes below.
         ("Table", "Indexes", true, "SELECT COUNT(*) FROM sys.indexes i JOIN sys.objects o ON o.object_id = i.object_id WHERE o.is_ms_shipped = 0 AND i.type NOT IN (0, 3, 4)"),
         ("Table", "Foreign keys", true, "SELECT COUNT(*) FROM sys.foreign_keys WHERE is_ms_shipped = 0"),
         ("Table", "Check constraints", true, "SELECT COUNT(*) FROM sys.check_constraints WHERE is_ms_shipped = 0"),
@@ -71,30 +70,36 @@ public static class CoverageProbe
         ("Module", "Procedures", true, "SELECT COUNT(*) FROM sys.procedures WHERE is_ms_shipped = 0"),
         ("Module", "Functions", true, "SELECT COUNT(*) FROM sys.objects WHERE is_ms_shipped = 0 AND type IN ('FN','IF','TF')"),
         ("Module", "DML triggers", true, "SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 1 AND is_ms_shipped = 0"),
+        ("Other", "Sequences", true, "SELECT COUNT(*) FROM sys.sequences WHERE is_ms_shipped = 0"),
+        ("Other", "Synonyms", true, "SELECT COUNT(*) FROM sys.synonyms WHERE is_ms_shipped = 0"),
+        ("Trigger", "DDL triggers", true, "SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 0 AND is_ms_shipped = 0"),
+        ("Type", "User-defined alias types", true, "SELECT COUNT(*) FROM sys.types WHERE is_user_defined = 1 AND is_table_type = 0 AND is_assembly_type = 0"),
+        ("Type", "User-defined table types", true, "SELECT COUNT(*) FROM sys.table_types WHERE is_user_defined = 1"),
+        ("Storage", "Partition functions", true, "SELECT COUNT(*) FROM sys.partition_functions"),
+        ("Storage", "Partition schemes", true, "SELECT COUNT(*) FROM sys.partition_schemes"),
+        ("Index", "XML indexes", true, "SELECT COUNT(*) FROM sys.xml_indexes"),
+        ("Index", "Spatial indexes", true, "SELECT COUNT(*) FROM sys.spatial_indexes"),
+        ("Index", "User-created statistics", true, "SELECT COUNT(*) FROM sys.stats WHERE user_created = 1"),
+        ("Full-text", "Full-text catalogs", true, "SELECT COUNT(*) FROM sys.fulltext_catalogs"),
+        ("Full-text", "Full-text stoplists", true, "SELECT COUNT(*) FROM sys.fulltext_stoplists"),
+        ("Full-text", "Full-text indexes", true, "SELECT COUNT(*) FROM sys.fulltext_indexes"),
+        ("Security", "Object and schema permissions (GRANT and DENY)", true, "SELECT COUNT(*) FROM sys.database_permissions WHERE class IN (1, 3)"),
+        ("Security", "Database level permissions", true, "SELECT COUNT(*) FROM sys.database_permissions WHERE class = 0"),
+        ("Security", "User-defined roles", true, "SELECT COUNT(*) FROM sys.database_principals WHERE type = 'R' AND is_fixed_role = 0 AND principal_id > 4 AND name <> 'public'"),
+        ("Security", "Role memberships", true, "SELECT COUNT(*) FROM sys.database_role_members"),
+        ("Security", "Database users", true, "SELECT COUNT(*) FROM sys.database_principals WHERE principal_id > 4 AND type IN ('S','U','G','E','X')"),
+        ("Metadata", "Extended properties (database, object, column, schema)", true, "SELECT COUNT(*) FROM sys.extended_properties WHERE class IN (0, 1, 3)"),
+        ("Metadata", "Extended properties (parameter, principal, index)", true, "SELECT COUNT(*) FROM sys.extended_properties WHERE class IN (2, 4, 7)"),
+        ("Programmability", "XML schema collections", true, "SELECT COUNT(*) FROM sys.xml_schema_collections WHERE schema_id <> 4"),
+        ("Programmability", "Plan guides", true, "SELECT COUNT(*) FROM sys.plan_guides"),
+        ("Settings", "Database scoped configurations", true, "SELECT COUNT(*) FROM sys.database_scoped_configurations WHERE is_value_default = 0"),
+        ("Legacy", "CREATE RULE and CREATE DEFAULT objects", true, "SELECT COUNT(*) FROM sys.objects WHERE is_ms_shipped = 0 AND type IN ('R', 'D') AND parent_object_id = 0"),
 
-        // Not covered yet. A count above zero is a gap.
+        // Not covered. A count above zero is a gap.
         ("Module", UnreadableModulesItem, false, "SELECT COUNT(*) FROM sys.sql_modules m JOIN sys.objects o ON o.object_id = m.object_id WHERE o.is_ms_shipped = 0 AND m.definition IS NULL"),
-        ("Other", "Sequences", false, "SELECT COUNT(*) FROM sys.sequences WHERE is_ms_shipped = 0"),
-        ("Other", "Synonyms", false, "SELECT COUNT(*) FROM sys.synonyms WHERE is_ms_shipped = 0"),
-        ("Trigger", "DDL triggers", false, "SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 0 AND is_ms_shipped = 0"),
-        ("Type", "User-defined alias types", false, "SELECT COUNT(*) FROM sys.types WHERE is_user_defined = 1 AND is_table_type = 0 AND is_assembly_type = 0"),
-        ("Type", "User-defined table types", false, "SELECT COUNT(*) FROM sys.table_types WHERE is_user_defined = 1"),
         ("Type", "CLR (assembly) types", false, "SELECT COUNT(*) FROM sys.types WHERE is_user_defined = 1 AND is_assembly_type = 1"),
-        ("Storage", "Partition functions", false, "SELECT COUNT(*) FROM sys.partition_functions"),
-        ("Storage", "Partition schemes", false, "SELECT COUNT(*) FROM sys.partition_schemes"),
         ("Storage", "Filegroups other than PRIMARY", false, "SELECT COUNT(*) FROM sys.filegroups WHERE data_space_id > 1"),
-        ("Index", "XML indexes", false, "SELECT COUNT(*) FROM sys.xml_indexes"),
-        ("Index", "Spatial indexes", false, "SELECT COUNT(*) FROM sys.spatial_indexes"),
-        ("Index", "User-created statistics", false, "SELECT COUNT(*) FROM sys.stats WHERE user_created = 1"),
         ("Index", "Auto-created statistics (runtime artifacts, out of scope)", false, "SELECT COUNT(*) FROM sys.stats WHERE auto_created = 1"),
-        ("Full-text", "Full-text catalogs", false, "SELECT COUNT(*) FROM sys.fulltext_catalogs"),
-        ("Full-text", "Full-text stoplists", false, "SELECT COUNT(*) FROM sys.fulltext_stoplists"),
-        ("Full-text", "Full-text indexes", false, "SELECT COUNT(*) FROM sys.fulltext_indexes"),
-        ("Security", "Object and schema permissions (GRANT and DENY)", false, "SELECT COUNT(*) FROM sys.database_permissions WHERE class IN (1, 3)"),
-        ("Security", "Database level permissions", false, "SELECT COUNT(*) FROM sys.database_permissions WHERE class = 0"),
-        ("Security", "User-defined roles", false, "SELECT COUNT(*) FROM sys.database_principals WHERE type = 'R' AND is_fixed_role = 0 AND principal_id > 4 AND name <> 'public'"),
-        ("Security", "Role memberships", false, "SELECT COUNT(*) FROM sys.database_role_members"),
-        ("Security", "Database users", false, "SELECT COUNT(*) FROM sys.database_principals WHERE principal_id > 4 AND type IN ('S','U','G','E','X')"),
         ("Security", "Application roles", false, "SELECT COUNT(*) FROM sys.database_principals WHERE type = 'A'"),
         ("Security", "Row-Level Security (security policies)", false, "SELECT COUNT(*) FROM sys.security_policies"),
         ("Security", "Dynamic Data Masking columns", false, "SELECT COUNT(*) FROM sys.masked_columns"),
@@ -104,19 +109,13 @@ public static class CoverageProbe
         ("Security", "Symmetric keys", false, "SELECT COUNT(*) FROM sys.symmetric_keys WHERE name NOT LIKE '##%'"),
         ("Security", "Asymmetric keys", false, "SELECT COUNT(*) FROM sys.asymmetric_keys"),
         ("Security", "Database scoped credentials", false, "SELECT COUNT(*) FROM sys.database_scoped_credentials"),
-        ("Metadata", "Extended properties (database, object, column, schema)", false, "SELECT COUNT(*) FROM sys.extended_properties WHERE class IN (0, 1, 3)"),
-        ("Metadata", "Extended properties (parameter, principal, index)", false, "SELECT COUNT(*) FROM sys.extended_properties WHERE class IN (2, 4, 7)"),
         ("Metadata", "Extended properties (other classes)", false, "SELECT COUNT(*) FROM sys.extended_properties WHERE class NOT IN (0, 1, 2, 3, 4, 7)"),
         ("CLR", "Assemblies", false, "SELECT COUNT(*) FROM sys.assemblies WHERE is_user_defined = 1"),
         ("CLR", "CLR procedures and functions", false, "SELECT COUNT(*) FROM sys.objects WHERE is_ms_shipped = 0 AND type IN ('PC','FS','FT','AF')"),
         ("Table", "In-memory OLTP tables", false, "SELECT COUNT(*) FROM sys.tables WHERE is_memory_optimized = 1"),
         ("Table", "Graph node and edge tables", false, "SELECT COUNT(*) FROM sys.tables WHERE is_node = 1 OR is_edge = 1"),
-        ("Programmability", "XML schema collections", false, "SELECT COUNT(*) FROM sys.xml_schema_collections WHERE schema_id <> 4"),
-        ("Programmability", "Plan guides", false, "SELECT COUNT(*) FROM sys.plan_guides"),
         ("Programmability", "Service Broker (queues, services, contracts)", false, "SELECT (SELECT COUNT(*) FROM sys.service_queues WHERE is_ms_shipped = 0) + (SELECT COUNT(*) FROM sys.services WHERE service_id > 5) + (SELECT COUNT(*) FROM sys.service_contracts WHERE service_contract_id > 5)"),
         ("Integration", "External data sources and tables (PolyBase)", false, "SELECT (SELECT COUNT(*) FROM sys.external_data_sources) + (SELECT COUNT(*) FROM sys.external_tables)"),
-        ("Settings", "Database scoped configurations", false, "SELECT COUNT(*) FROM sys.database_scoped_configurations WHERE is_value_default = 0"),
-        ("Legacy", "CREATE RULE and CREATE DEFAULT objects", false, "SELECT COUNT(*) FROM sys.objects WHERE is_ms_shipped = 0 AND type IN ('R', 'D') AND parent_object_id = 0"),
     ];
 
     // Same permission check as the extraction preflight, so the probe and the comparison agree.
