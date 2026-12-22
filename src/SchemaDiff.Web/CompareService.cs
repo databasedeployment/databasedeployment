@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using SchemaDiff.Core;
+using SchemaDiff.Core.Analysis;
 using SchemaDiff.Core.Connections;
 using SchemaDiff.Core.Extraction;
 using SchemaDiff.Core.Model;
@@ -281,12 +282,50 @@ public sealed class CompareService(CompareRunner? runner = null, TimeProvider? t
         KeepDisplayScripts = true,
     };
 
+    /// <summary>
+    /// Both definitions of one object of a finished comparison, or null when the comparison is not
+    /// finished or the object is on neither side. The object type is the display label of the tree.
+    /// </summary>
+    public static ObjectDetailDto? Detail(CompareSession session, string objectType, string schema, string name)
+    {
+        if (session.Comparison is not { } comparison) return null;
+
+        var kind = ObjectKindLabels.Resolve(objectType);
+        if (kind == ObjectKind.Unknown) return null;
+
+        var key = new ObjectKey(schema, name, kind);
+        comparison.Source.Objects.TryGetValue(key, out var source);
+        comparison.Target.Objects.TryGetValue(key, out var target);
+        if (source is null && target is null) return null;
+
+        return new ObjectDetailDto(
+            ObjectKindLabels.Display(kind), schema, name,
+            source?.DisplayScript, target?.DisplayScript,
+            source?.Canonical, target?.Canonical,
+            Unreadable(source), Unreadable(target));
+    }
+
+    private static string? Unreadable(ObjectSnapshot? snapshot) =>
+        snapshot is { Incomparable: true } ? snapshot.IncomparableReason ?? "the definition could not be read" : null;
+
     private static CompareResultDto Map(CompareSession session, CompareResult comparison, TimeSpan duration)
     {
-        var changes = comparison.Differences
+        var changes = ChangeCatalog.Build(comparison);
+
+        var changeDtos = changes
             .Take(MaxChanges)
-            .Select(d => new ObjectDiffDto(
-                Action(d.Kind), ObjectKindLabels.Display(d.Key.Kind), d.Key.Schema, d.Key.Name, [.. d.ChangedParts]))
+            .Select(c => new ObjectChangeDto(
+                c.Indeterminate ? "Indeterminate" : c.Action.ToString(),
+                c.ObjectType, c.Schema, c.Name,
+                [.. c.Children.Select(ch => new ChildChangeDto(
+                    ch.Action.ToString(), ch.Category, ch.ItemType, ch.Name, ch.QualifiedName, ch.Detail))],
+                c.TargetRowCount,
+                c.Note))
+            .ToArray();
+
+        var renames = RenameDetector.Detect(comparison)
+            .Select(r => new RenameDto(
+                ObjectKindLabels.Display(r.Added.Kind), r.Removed.Schema, r.Removed.Name, r.Added.Schema, r.Added.Name, r.Basis))
             .ToArray();
 
         var warnings = comparison.Source.Report.Warnings
@@ -300,18 +339,10 @@ public sealed class CompareService(CompareRunner? runner = null, TimeProvider? t
             comparison.AddedCount, comparison.ChangedCount, comparison.RemovedCount, comparison.IndeterminateCount,
             duration.TotalMilliseconds,
             warnings,
-            changes,
-            comparison.Differences.Count > MaxChanges);
+            changeDtos,
+            changes.Count > MaxChanges,
+            renames);
     }
-
-    private static string Action(DiffKind kind) => kind switch
-    {
-        DiffKind.Added => "Add",
-        DiffKind.Removed => "Delete",
-        DiffKind.Changed => "Change",
-        DiffKind.Indeterminate => "Indeterminate",
-        _ => kind.ToString(),
-    };
 
     private static Task<CompareResult> RunOnServerAsync(
         string sourceConnectionString, string targetConnectionString, SnapshotOptions options,
