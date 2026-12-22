@@ -9,9 +9,10 @@ namespace SchemaDiff.Core.Analysis;
 public sealed record RenameCandidate(ObjectKey Removed, ObjectKey Added, string Basis);
 
 /// <summary>
-/// Finds probable renames without a refactor log. A removed and an added table whose column list is
-/// identical was most likely renamed. The point is to warn: a drop and create loses the data, where
-/// sp_rename would have kept it.
+/// Finds probable renames without a refactor log. A removed and an added object of the same kind
+/// whose structure is identical (the column list of a table, the body of a module without its own
+/// name) were most likely renamed. The point is to warn: for a table a drop and create loses the
+/// data, where sp_rename would have kept it.
 ///
 /// No sp_rename is generated. A wrong match between two objects that only happen to look the same
 /// would be destructive, so only unambiguous one to one matches are reported, and the user decides.
@@ -57,9 +58,10 @@ public static class RenameDetector
         return candidates;
     }
 
-    private static bool HasSignature(ObjectKind kind) => kind is ObjectKind.Table;
+    private static bool HasSignature(ObjectKind kind) => kind is ObjectKind.Table || kind.IsModule();
 
-    private static string Basis(ObjectKind kind) => "identical column structure";
+    private static string Basis(ObjectKind kind) =>
+        kind == ObjectKind.Table ? "identical column structure" : "identical body apart from the name";
 
     private static Dictionary<string, List<ObjectKey>> GroupBySignature(List<ObjectKey> keys, DatabaseSnapshot snapshot)
     {
@@ -70,7 +72,7 @@ public static class RenameDetector
             if (!snapshot.Objects.TryGetValue(key, out var obj) || obj.Incomparable) continue;
 
             var signature = Signature(obj);
-            // An empty signature (a table without columns) says nothing.
+            // An empty signature (a table without columns, a module without a body) says nothing.
             if (signature.Length == 0) continue;
 
             if (!result.TryGetValue(signature, out var list)) result[signature] = list = [];
@@ -80,9 +82,25 @@ public static class RenameDetector
     }
 
     /// <summary>
-    /// A signature that does not depend on the name: the canonical column list, which never contains
-    /// the table name.
+    /// A signature that does not depend on the name. For a table it is the canonical column list,
+    /// which never contains the table name. A module repeats its own name in its CREATE statement,
+    /// so that name is replaced by a placeholder first.
     /// </summary>
-    private static string Signature(ObjectSnapshot obj) =>
-        obj.PartCanonical.GetValueOrDefault("columns", string.Empty);
+    private static string Signature(ObjectSnapshot obj)
+    {
+        if (obj.Key.Kind == ObjectKind.Table)
+            return obj.PartCanonical.GetValueOrDefault("columns", string.Empty);
+
+        var body = obj.PartCanonical.GetValueOrDefault("body", string.Empty);
+        if (body.Length == 0) return body;
+
+        // The normalizer writes every identifier as [name], so the own name appears as [schema].[name]
+        // or [name]. The schema qualified form goes first, so a schema move is handled as well.
+        var name = Bracket(obj.Key.Name);
+        return body
+            .Replace($"{Bracket(obj.Key.Schema)}.{name}", "[(self)]", StringComparison.OrdinalIgnoreCase)
+            .Replace(name, "[(self)]", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Bracket(string name) => $"[{name.Replace("]", "]]")}]";
 }
