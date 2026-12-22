@@ -119,8 +119,9 @@ public sealed class MigrationIntegrationTests : IDisposable
         var run = await MigrationRunner.ApplyPendingAsync(prod.ConnectionString, _folder);
         Assert.True(run.Success, run.Error);
 
-        // The history table lives in prod only and is not part of the managed schema.
+        // The history table lives in prod only. Extraction leaves it out, so prod now equals dev.
         var after = await SchemaDiffService.CompareAsync(dev.ConnectionString, prod.ConnectionString, options);
-        Assert.Equal([MigrationHistory.Key], after.Differences.Select(d => d.Key));
+        Assert.Empty(after.Differences);
+        Assert.Equal(1, prod.Scalar<int>("SELECT COUNT(*) FROM dbo.__SchemaDiffMigrations;"));
     }
 }

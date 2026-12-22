@@ -141,7 +141,11 @@ public class CliArgumentsTests
     }
 
     [Theory]
-    [InlineData("compare", "-c", "jobs.json", "--out", "x.sql")]
+    [InlineData("compare", "-c", "jobs.json", "--rollback", "x.sql")]
+    [InlineData("compare", "-c", "jobs.json", "--allow-data-loss")]
+    [InlineData("probe", "-s", "a", "--target", "b")]
+    [InlineData("migrate", "drift", "-t", "a", "--dir", "m")]
+    [InlineData("snapshot", "export", "-s", "a", "-o", "x", "--all")]
     [InlineData("script", "-c", "jobs.json", "--out", "x.sql", "--details", "5")]
     [InlineData("list", "-c", "jobs.json", "--all")]
     [InlineData("compare", "-c", "jobs.json", "--colour")]
@@ -175,6 +179,141 @@ public class CliArgumentsTests
         Assert.Equal(4, Parse("compare", "-c", "jobs.json").Parallel);
         Assert.Equal(1, Parse("script", "-c", "jobs.json", "-o", "x.sql", "-p", "1").Parallel);
         Assert.Contains("Unknown option '--parallel'", Error("list", "-c", "jobs.json", "--parallel", "2"));
+    }
+
+    [Fact]
+    public void Script_reads_the_deployment_options()
+    {
+        var arguments = Parse("script", "-s", "a", "-t", "b", "-o", "deploy.sql", "--allow-data-loss", "--no-drops",
+            "--include", "dbo.Customer,Table:sales.*", "--exclude", "Procedure:dbo.Legacy*", "--rollback", "undo.sql");
+
+        Assert.True(arguments.AllowDataLoss);
+        Assert.True(arguments.NoDrops);
+        Assert.Equal(["dbo.Customer", "Table:sales.*"], arguments.Include.Select(p => p.Text));
+        Assert.Equal("Procedure:dbo.Legacy*", Assert.Single(arguments.Exclude).Text);
+        Assert.Equal("undo.sql", arguments.RollbackPath);
+    }
+
+    [Fact]
+    public void Safe_mode_is_on_by_default()
+    {
+        var arguments = Parse("script", "-s", "a", "-t", "b", "-o", "deploy.sql");
+
+        Assert.False(arguments.AllowDataLoss);
+        Assert.Empty(arguments.Include);
+        Assert.Null(arguments.RollbackPath);
+    }
+
+    [Fact]
+    public void A_bad_object_pattern_is_an_argument_error()
+    {
+        Assert.Contains("--include: 'Widget' in 'Widget:dbo.X' is not an object kind",
+            Error("script", "-s", "a", "-t", "b", "-o", "x.sql", "--include", "Widget:dbo.X"));
+    }
+
+    [Theory]
+    [InlineData("html", "Html")]
+    [InlineData("JSON", "Json")]
+    public void Compare_reads_the_report_format(string format, string expectedName)
+    {
+        var expected = Enum.Parse<ReportFormat>(expectedName);
+        var arguments = Parse("compare", "-c", "jobs.json", "--report", format, "--out", "r");
+
+        Assert.Equal(expected, arguments.Report);
+        Assert.Equal("r", arguments.OutputPath);
+        Assert.True(arguments.ToSnapshotOptions().KeepDisplayScripts);
+    }
+
+    [Theory]
+    [InlineData("compare", "-c", "jobs.json", "--report", "pdf", "--out", "r", "html or json")]
+    [InlineData("compare", "-c", "jobs.json", "--report", "html", "go together")]
+    [InlineData("compare", "-c", "jobs.json", "--out", "r.html", "go together")]
+    public void Report_and_out_are_checked(params string[] args)
+    {
+        Assert.Contains(args[^1], Error(args[..^1]));
+    }
+
+    [Fact]
+    public void A_snapshot_file_can_replace_either_side()
+    {
+        var target = Parse("compare", "-s", "a", "--target-snapshot", "prod.sdsnap");
+        var both = Parse("script", "--source-snapshot", "dev.sdsnap", "--target-snapshot", "prod.sdsnap", "-o", "x.sql");
+
+        Assert.Equal("prod.sdsnap", target.TargetSnapshot);
+        Assert.True(target.UsesSnapshot);
+        Assert.Equal("dev.sdsnap", both.SourceSnapshot);
+    }
+
+    [Theory]
+    [InlineData("compare", "-s", "a", "--source-snapshot", "x", "-t", "b", "either --source or --source-snapshot")]
+    [InlineData("compare", "-s", "a", "-t", "b", "--target-snapshot", "x", "either --target or --target-snapshot")]
+    [InlineData("compare", "-c", "jobs.json", "--target-snapshot", "x", "not both")]
+    [InlineData("compare", "-s", "a", "--target-snapshot", "x", "--databases", "A,B", "--databases only works")]
+    public void Snapshot_inputs_are_checked(params string[] args)
+    {
+        Assert.Contains(args[^1], Error(args[..^1]));
+    }
+
+    [Theory]
+    [InlineData("new", "New")]
+    [InlineData("STATUS", "Status")]
+    [InlineData("apply", "Apply")]
+    [InlineData("drift", "Drift")]
+    public void Migrate_reads_its_action(string action, string expectedName)
+    {
+        var expected = Enum.Parse<MigrateAction>(expectedName);
+        var args = expected switch
+        {
+            MigrateAction.New => new[] { "migrate", action, "--dir", "m", "-s", "a", "-t", "b", "-n", "add phone" },
+            MigrateAction.Drift => ["migrate", action, "-t", "b"],
+            _ => ["migrate", action, "--dir", "m", "-t", "b"],
+        };
+
+        var arguments = Parse(args);
+
+        Assert.Equal(CliCommand.Migrate, arguments.Command);
+        Assert.Equal(expected, arguments.Migrate);
+        Assert.Equal("b", arguments.Target);
+    }
+
+    [Theory]
+    [InlineData("migrate", "one of new, status, apply or drift")]
+    [InlineData("migrate", "undo", "one of new, status, apply or drift")]
+    [InlineData("migrate", "new", "--dir", "m", "-s", "a", "-t", "b", "needs --dir <folder>, --source <conn>, --target <conn> and --name")]
+    [InlineData("migrate", "status", "-t", "b", "needs --dir <folder> and --target")]
+    [InlineData("migrate", "apply", "--dir", "m", "needs --dir <folder> and --target")]
+    [InlineData("migrate", "drift", "needs --target")]
+    [InlineData("snapshot", "needs 'export'")]
+    [InlineData("snapshot", "export", "-s", "a", "needs --source <conn> and --out")]
+    [InlineData("probe", "needs --source")]
+    public void Required_options_of_the_server_commands_are_named(params string[] args)
+    {
+        Assert.Contains(args[^1], Error(args[..^1]));
+    }
+
+    [Fact]
+    public void Snapshot_export_keeps_the_definitions_and_the_options()
+    {
+        var arguments = Parse("snapshot", "export", "-s", "a", "-o", "prod.sdsnap", "--ignore-column-order");
+
+        Assert.Equal(CliCommand.Snapshot, arguments.Command);
+        Assert.Equal("prod.sdsnap", arguments.OutputPath);
+        Assert.True(arguments.ToSnapshotOptions().KeepDisplayScripts);
+        Assert.True(arguments.ToSnapshotOptions().IgnoreColumnOrder);
+    }
+
+    [Theory]
+    [InlineData("migrate", "migrate", "--help")]
+    [InlineData("migrate", "migrate", "status", "-h")]
+    [InlineData("snapshot", "help", "snapshot")]
+    [InlineData("probe", "probe", "--help")]
+    public void Help_works_for_the_server_commands(string topic, params string[] args)
+    {
+        var arguments = Parse(args);
+
+        Assert.Equal(CliCommand.Help, arguments.Command);
+        Assert.True(CliArguments.TryParseCommand(topic, out var expected));
+        Assert.Equal(expected, arguments.HelpTopic);
     }
 
     [Fact]
