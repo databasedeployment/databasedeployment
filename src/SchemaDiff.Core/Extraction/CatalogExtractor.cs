@@ -94,7 +94,7 @@ public sealed class CatalogExtractor(ExtractionGate? gate = null, int commandTim
         var tasks = new List<Task>
         {
             Run("schemas", Sql.Schemas, r => new SchemaRow(Rdr.Int(r, 0), Rdr.Str(r, 1)), rows => catalog.Schemas = rows),
-            Run("objects", Sql.Objects, MapObject, rows => catalog.Objects = rows),
+            Run("objects", Sql.Objects, MapObject, rows => catalog.Objects = WithoutMigrationHistory(rows)),
             Run("modules", Sql.Modules, MapModule, rows => catalog.Modules = rows),
             Run("columns", Sql.Columns, MapColumn, rows => catalog.Columns = rows),
             Run("indexes", Sql.Indexes, MapIndex, rows => catalog.Indexes = rows),
@@ -286,6 +286,26 @@ public sealed class CatalogExtractor(ExtractionGate? gate = null, int commandTim
     }
 
     // Mappers. Ordinals must be read in strictly increasing order (SequentialAccess).
+
+    /// <summary>
+    /// Leaves out the migration history table (<see cref="Migrations.MigrationHistory"/>) and every
+    /// object that belongs to it, such as a trigger on it. SchemaDiff writes that table into every
+    /// migrated database, so it is not part of the schema being managed and would otherwise show
+    /// up as a difference against every database that was not migrated. Its columns, keys, indexes,
+    /// permissions and extended properties hang off its object id, so they drop out with it.
+    /// </summary>
+    internal static List<ObjectRow> WithoutMigrationHistory(List<ObjectRow> rows)
+    {
+        var history = rows
+            .Where(r => r.Type == "U"
+                && string.Equals(r.SchemaName, Migrations.MigrationHistory.Schema, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(r.Name, Migrations.MigrationHistory.Table, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.ObjectId)
+            .ToHashSet();
+        if (history.Count == 0) return rows;
+
+        return [.. rows.Where(r => !history.Contains(r.ObjectId) && !history.Contains(r.ParentObjectId))];
+    }
 
     private static ObjectRow MapObject(SqlDataReader r) => new(
         Rdr.Int(r, 0), Rdr.Str(r, 1), Rdr.Str(r, 2), Rdr.Str(r, 3), Rdr.Date(r, 4), Rdr.Int(r, 5));
