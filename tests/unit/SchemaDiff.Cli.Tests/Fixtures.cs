@@ -55,6 +55,13 @@ internal static class Fixtures
         return SchemaComparer.Compare(source, target);
     }
 
+    /// <summary>Billing is the same on both sides.</summary>
+    public static CompareResult EqualComparison()
+    {
+        DatabaseSnapshot Side() => Database("Billing", [Obj(Table("Invoice"), 7), Obj(Proc("Bill"), 8)]);
+        return SchemaComparer.Compare(Side(), Side());
+    }
+
     public static (CliConsole Console, StringWriter Out, StringWriter Error) Console(
         string input = "", bool inputRedirected = true)
     {

@@ -25,7 +25,9 @@ internal static class HelpText
           -j, --jobs <expr>         "1,3" | "2-5" | "NAME1,NAME2" | "1,4-6,NAME" | "all"
           -a, --all                 every job
               --select              choose interactively (the default in a terminal)
+              --parallel <n>        jobs compared at the same time (default 4)
         A single job runs without asking. With redirected input a selection is required.
+        The jobs run in parallel and each result is printed as soon as its job finishes.
         """;
 
     private const string ComparisonOptions = """
@@ -36,7 +38,7 @@ internal static class HelpText
               --respect-comments       count comment differences in module bodies
               --ignore-index-physical  ignore fill factor and padding of indexes
               --ignore-column-order    ignore the order of table columns
-              --max-queries <n>        catalog queries running at the same time (default 16)
+              --max-queries <n>        catalog queries running at the same time over all jobs (default 16)
         """;
 
     private const string Common = """
@@ -61,7 +63,11 @@ internal static class HelpText
         servers and may use different database names. The source is what the schema
         should be, the target is the database that gets changed.
 
-        Exit code: 0 when the command completed, 2 on invalid arguments or a failed job.
+        Exit codes of compare and script:
+          0   no job found a difference
+          1   at least one job found a difference (indeterminate objects count)
+          2   invalid arguments or at least one failed job, even if others found differences
+        The other commands exit with 0 when they completed and 2 on an error.
 
         Examples:
           schemadiff init jobs.json

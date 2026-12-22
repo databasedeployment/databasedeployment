@@ -80,6 +80,36 @@ internal static class ConsoleReport
         }
     }
 
+    /// <summary>
+    /// One line per job in the order they were selected, after the results streamed in completion
+    /// order. Ends with the counts that decide the exit code.
+    /// </summary>
+    public static void JobSummary(TextWriter output, IReadOnlyList<JobResult> results)
+    {
+        Header(output, "Summary");
+        var width = Math.Max(4, results.Max(r => r.Name.Length));
+        foreach (var result in results)
+        {
+            var outcome = result switch
+            {
+                { Succeeded: false } => $"failed: {result.Error}",
+                { HasDifferences: false } => "no differences",
+                _ => $"+{Num(result.Comparison!.AddedCount)} -{Num(result.Comparison.RemovedCount)} " +
+                     $"~{Num(result.Comparison.ChangedCount)} ?{Num(result.Comparison.IndeterminateCount)}",
+            };
+            output.WriteLine($"  {result.Name.PadRight(width)}   {Seconds(result.Duration),8}   {outcome}");
+        }
+
+        var failed = results.Count(r => !r.Succeeded);
+        var different = results.Count(r => r.HasDifferences);
+        output.WriteLine();
+        output.WriteLine($"  {results.Count} jobs: {results.Count - failed - different} without differences, " +
+                         $"{different} with differences, {failed} failed");
+    }
+
+    private static string Seconds(TimeSpan duration) =>
+        duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " s";
+
     private static string Marker(DiffKind kind) => kind switch
     {
         DiffKind.Added => "+",

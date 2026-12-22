@@ -1,4 +1,5 @@
 using SchemaDiff.Core.Extraction;
+using SchemaDiff.Core.Jobs;
 using SchemaDiff.Core.Normalization;
 
 namespace SchemaDiff.Cli;
@@ -27,6 +28,9 @@ internal sealed class CliArguments
 
     public int Details { get; private init; } = 30;
     public int MaxQueries { get; private init; } = 16;
+
+    /// <summary>Jobs compared at the same time.</summary>
+    public int Parallel { get; private init; } = ComparisonRunner.DefaultParallelJobs;
 
     public bool CaseSensitive { get; private init; }
     public bool KeepSystemNames { get; private init; }
@@ -96,7 +100,7 @@ internal sealed class CliArguments
     {
         string? source = null, target = null, config = null, selection = null, output = null;
         var databases = new List<string>();
-        int details = 30, maxQueries = 16;
+        int details = 30, maxQueries = 16, parallel = ComparisonRunner.DefaultParallelJobs;
         bool all = false, interactive = false, verbose = false;
         bool caseSensitive = false, keepSystemNames = false, respectWhitespace = false;
         bool respectComments = false, ignoreIndexPhysical = false, ignoreColumnOrder = false;
@@ -142,6 +146,7 @@ internal sealed class CliArguments
                 case "--all" or "-a" when runsJobs: all = true; break;
                 case "--select" when runsJobs: interactive = true; break;
                 case "--max-queries" when runsJobs: maxQueries = Number(1); break;
+                case "--parallel" or "-p" when runsJobs: parallel = Number(1); break;
                 case "--case-sensitive" when runsJobs: caseSensitive = true; break;
                 case "--keep-system-names" when runsJobs: keepSystemNames = true; break;
                 case "--respect-whitespace" when runsJobs: respectWhitespace = true; break;
@@ -187,6 +192,7 @@ internal sealed class CliArguments
             OutputPath = output,
             Details = details,
             MaxQueries = maxQueries,
+            Parallel = parallel,
             CaseSensitive = caseSensitive,
             KeepSystemNames = keepSystemNames,
             RespectWhitespace = respectWhitespace,
