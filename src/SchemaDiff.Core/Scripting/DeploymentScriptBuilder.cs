@@ -1,0 +1,381 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using SchemaDiff.Core.Analysis;
+using SchemaDiff.Core.Model;
+
+namespace SchemaDiff.Core.Scripting;
+
+public sealed record DeploymentOptions
+{
+    /// <summary>
+    /// Write steps that lose data or are certain to fail on a table with rows. Off by default:
+    /// safe mode leaves them out and lists them in the header, so a deployment never drops a
+    /// column or a table without a deliberate choice.
+    /// </summary>
+    public bool AllowDataLoss { get; init; }
+
+    /// <summary>Drop tables, modules and schemas that exist on the target but not in the source.</summary>
+    public bool IncludeDrops { get; init; } = true;
+
+    /// <summary>
+    /// Also drop removed alias and table types. Off by default, because DROP TYPE fails while any
+    /// column or parameter still uses the type.
+    /// </summary>
+    public bool DropRemovedTypes { get; init; }
+
+    /// <summary>See <see cref="TypeScriptOptions.RecreateChangedTableTypes"/>.</summary>
+    public bool RecreateChangedTableTypes { get; init; }
+
+    /// <summary>See <see cref="TableScriptOptions.ValidateNewConstraints"/>.</summary>
+    public bool ValidateNewConstraints { get; init; } = true;
+
+    /// <summary>Only these objects are deployed. Null means every difference.</summary>
+    public ISet<ObjectKey>? Include { get; init; }
+
+    /// <summary>These objects are left out, even when <see cref="Include"/> names them.</summary>
+    public ISet<ObjectKey>? Exclude { get; init; }
+
+    /// <summary>
+    /// Fresh row counts of the target (<see cref="RowCountReader"/>). The risk analysis and safe
+    /// mode use them instead of the counts in the snapshot.
+    /// </summary>
+    public IReadOnlyDictionary<ObjectKey, long>? RowCounts { get; init; }
+
+    /// <summary>Timestamp for the header. The caller passes it so the output stays deterministic.</summary>
+    public string? GeneratedAt { get; init; }
+
+    /// <summary>Write <c>USE [target]</c> at the top, so the script cannot run against the wrong database.</summary>
+    public bool UseTargetDatabase { get; init; } = true;
+
+    public static readonly DeploymentOptions Default = new();
+}
+
+/// <summary>The combined deployment script and everything the caller needs to show next to it.</summary>
+public sealed record DeploymentScript
+{
+    public required string Sql { get; init; }
+
+    /// <summary>Objects that have at least one statement in the script.</summary>
+    public required IReadOnlyList<ObjectKey> Included { get; init; }
+
+    /// <summary>Objects a generator could not script, each with its reason.</summary>
+    public required IReadOnlyList<SkippedObject> Skipped { get; init; }
+
+    /// <summary>Differences of object kinds no section handles yet.</summary>
+    public required IReadOnlyList<ObjectKey> OutOfScope { get; init; }
+
+    /// <summary>Differences left out by the include and exclude selection.</summary>
+    public required IReadOnlyList<ObjectKey> Excluded { get; init; }
+
+    /// <summary>Steps safe mode left out. They are listed in the header as well.</summary>
+    public required IReadOnlyList<GatedAction> HeldBack { get; init; }
+
+    /// <summary>Steps in the script that the risk analysis rates as data loss or a certain failure.</summary>
+    public required IReadOnlyList<GatedAction> DataLossSteps { get; init; }
+
+    /// <summary>Risk of every selected table, after the held back steps are taken out.</summary>
+    public required IReadOnlyList<TableRisk> Risks { get; init; }
+
+    /// <summary>Tables on which the script will still stop or lose data because the target has rows.</summary>
+    public int BlockingCount { get; init; }
+
+    public bool HadDependencyCycle { get; init; }
+
+    public bool IsEmpty => Included.Count == 0;
+}
+
+/// <summary>
+/// Composes the section generators into one deployment script. Sections run in dependency order:
+/// new schemas, types, tables, modules and finally the drop of removed schemas, which only works
+/// once everything in them is gone. Every section sees the same comparison, already reduced to
+/// the selected objects.
+///
+/// The script is one transaction with SET XACT_ABORT ON. After every batch a guard turns on
+/// SET NOEXEC when the transaction is gone, so after a failure no later batch runs outside the
+/// transaction, even in a client that does not stop at the first error.
+///
+/// Safe mode (the default) asks the risk analysis which table steps lose data or will certainly
+/// fail on a table with rows, leaves those steps out and lists them in the header. A removed
+/// schema whose objects are not all dropped by the script is kept as well, since DROP SCHEMA
+/// would fail.
+///
+/// New sections are added to <see cref="Sections"/> with the object kinds they handle.
+/// </summary>
+public static class DeploymentScriptBuilder
+{
+    /// <summary>Output of one section generator.</summary>
+    internal sealed record SectionOutput(
+        string Sql,
+        IReadOnlyList<ObjectKey> Included,
+        IReadOnlyList<SkippedObject> Skipped,
+        bool HadCycle = false,
+        IReadOnlyList<ObjectKey>? OutOfScope = null,
+        IReadOnlyList<GatedAction>? HeldBack = null,
+        IReadOnlyList<GatedAction>? Gated = null);
+
+    /// <summary>What a section gets besides the comparison.</summary>
+    internal sealed record SectionContext(
+        DeploymentOptions Options,
+        Func<GatedAction, bool>? HoldBack,
+        IReadOnlySet<ObjectKind> HandledKinds,
+        IReadOnlySet<ObjectKey> IncludedSoFar);
+
+    /// <param name="Title">Comment line above the section in the script.</param>
+    /// <param name="Kinds">Object kinds the section handles. Anything no section handles is out of scope.</param>
+    internal sealed record ScriptSection(
+        string Title,
+        DeploymentSection Section,
+        IReadOnlySet<ObjectKind> Kinds,
+        Func<CompareResult, SectionContext, SectionOutput> Write);
+
+    internal static readonly IReadOnlyList<ScriptSection> Sections =
+    [
+        new("New schemas", DeploymentSection.Schemas, new HashSet<ObjectKind> { ObjectKind.Schema }, NewSchemas),
+        new("Types", DeploymentSection.Types, TypeScriptGenerator.HandledKinds, Types),
+        new("Tables", DeploymentSection.Tables, new HashSet<ObjectKind> { ObjectKind.Table }, Tables),
+        new("Modules", DeploymentSection.Modules, ModuleScriptGenerator.HandledKinds, Modules),
+        new("Removed schemas", DeploymentSection.Schemas, new HashSet<ObjectKind> { ObjectKind.Schema }, RemovedSchemas),
+    ];
+
+    // The lookahead also accepts a carriage return, so scripts with Windows line endings get the guard too.
+    private static readonly Regex GoLine = new(@"^[ \t]*GO[ \t]*(?=\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+
+    private const string Guard = "IF @@TRANCOUNT = 0 SET NOEXEC ON;";
+
+    public static DeploymentScript Build(CompareResult result, DeploymentOptions? options = null)
+    {
+        options ??= DeploymentOptions.Default;
+        var comparer = ObjectKeyComparer.CaseInsensitive;
+
+        var selected = Select(result, options, out var excluded);
+        var selectedKeys = new HashSet<ObjectKey>(selected.Differences.Select(d => d.Key), comparer);
+
+        // Safe mode holds back what the risk analysis rates as data loss or a certain failure.
+        // A removed schema is not a risk here: its drop is only written once it is empty.
+        var risks = DeploymentRiskAnalyzer.Analyze(result, options.RowCounts)
+            .Where(r => r.Table.Kind != ObjectKind.Schema && selectedKeys.Contains(r.Table))
+            .ToList();
+        var risky = new HashSet<string>(
+            risks.SelectMany(r => r.Findings.Where(f => IsHoldWorthy(r, f)).Select(f => StepKey(r.Table, f.Column))),
+            StringComparer.OrdinalIgnoreCase);
+        Func<GatedAction, bool>? holdBack = options.AllowDataLoss ? null : a => risky.Contains(StepKey(a.Table, a.Column));
+
+        var handled = new HashSet<ObjectKind>(Sections.SelectMany(s => s.Kinds));
+        var included = new List<ObjectKey>();
+        var includedSet = new HashSet<ObjectKey>(comparer);
+        var skipped = new List<SkippedObject>();
+        var outOfScope = new List<ObjectKey>();
+        var held = new List<GatedAction>();
+        var gated = new List<GatedAction>();
+        var hadCycle = false;
+
+        var body = new StringBuilder(16384);
+        foreach (var section in Sections)
+        {
+            var output = section.Write(selected, new SectionContext(options, holdBack, handled, includedSet));
+            if (output.Sql.Length > 0)
+            {
+                body.AppendLine($"-- {section.Title}");
+                body.AppendLine();
+                body.Append(GoLine.Replace(output.Sql.TrimEnd(), "GO" + Environment.NewLine + Guard + Environment.NewLine + "GO"));
+                body.AppendLine();
+                body.AppendLine();
+            }
+
+            foreach (var key in output.Included)
+                if (includedSet.Add(key)) included.Add(key);
+            skipped.AddRange(output.Skipped);
+            outOfScope.AddRange(output.OutOfScope ?? []);
+            held.AddRange(output.HeldBack ?? []);
+            gated.AddRange(output.Gated ?? []);
+            hadCycle |= output.HadCycle;
+        }
+
+        var heldKeys = new HashSet<string>(held.Select(a => StepKey(a.Table, a.Column)), StringComparer.OrdinalIgnoreCase);
+        var dataLossSteps = gated.Where(a => risky.Contains(StepKey(a.Table, a.Column)) && !heldKeys.Contains(StepKey(a.Table, a.Column))).ToList();
+        var remainingRisks = risks.Select(r => WithoutHeld(r, heldKeys)).ToList();
+        var (blockingCount, warning) = DeploymentWarning.Render(remainingRisks.Where(r => r.WillBlock).Select(r => (r, result.Target.Database)));
+
+        var script = new DeploymentScript
+        {
+            Sql = string.Empty,
+            Included = included,
+            Skipped = skipped,
+            OutOfScope = outOfScope,
+            Excluded = excluded,
+            HeldBack = held,
+            DataLossSteps = dataLossSteps,
+            Risks = remainingRisks,
+            BlockingCount = blockingCount,
+            HadDependencyCycle = hadCycle,
+        };
+
+        if (body.Length == 0 && held.Count == 0 && skipped.Count == 0 && outOfScope.Count == 0) return script;
+
+        var sql = new StringBuilder(body.Length + 4096);
+        sql.Append(DeploymentHeader.Comment(result, options, script));
+        if (warning.Length > 0) sql.AppendLine().Append(warning);
+        sql.AppendLine();
+        if (body.Length > 0)
+        {
+            if (options.UseTargetDatabase) sql.Append(DeploymentHeader.UseDatabase(result.Target.Database)).AppendLine();
+            sql.AppendLine("SET XACT_ABORT ON;");
+            sql.AppendLine("SET NOCOUNT ON;");
+            sql.AppendLine("GO");
+            sql.AppendLine();
+            sql.AppendLine("BEGIN TRANSACTION;");
+            sql.AppendLine("GO");
+            sql.AppendLine();
+            sql.Append(body);
+            sql.AppendLine("IF @@TRANCOUNT > 0 COMMIT TRANSACTION;");
+            sql.AppendLine("GO");
+            sql.AppendLine();
+            sql.AppendLine("SET NOEXEC OFF;");
+            sql.AppendLine("GO");
+        }
+
+        return script with { Sql = sql.ToString() };
+    }
+
+    /// <summary>
+    /// Keeps the selected differences. A new schema that a selected new object lives in is kept as
+    /// well, unless it was excluded by name, because the object could not be created without it.
+    /// </summary>
+    private static CompareResult Select(CompareResult result, DeploymentOptions options, out List<ObjectKey> excluded)
+    {
+        excluded = [];
+        if (options.Include is null && options.Exclude is null) return result;
+
+        bool Wanted(ObjectKey key) =>
+            (options.Include?.Contains(key) ?? true) && !(options.Exclude?.Contains(key) ?? false);
+
+        var kept = result.Differences.Where(d => Wanted(d.Key)).ToList();
+        var keptSet = new HashSet<ObjectDiff>(kept, ReferenceEqualityComparer.Instance);
+
+        var neededSchemas = kept
+            .Where(d => d.Kind == DiffKind.Added && d.Key.Kind != ObjectKind.Schema)
+            .Select(d => d.Key.Schema)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var diff in result.Differences)
+        {
+            if (diff.Key.Kind == ObjectKind.Schema && diff.Kind == DiffKind.Added && !keptSet.Contains(diff)
+                && neededSchemas.Contains(diff.Key.Name) && !(options.Exclude?.Contains(diff.Key) ?? false)
+                && keptSet.Add(diff))
+                kept.Add(diff);
+        }
+
+        excluded.AddRange(result.Differences.Where(d => !keptSet.Contains(d)).Select(d => d.Key));
+        return With(result, kept);
+    }
+
+    private static CompareResult With(CompareResult result, List<ObjectDiff> differences) => new()
+    {
+        Source = result.Source,
+        Target = result.Target,
+        Differences = differences,
+        EqualCount = result.EqualCount,
+        CompareTime = result.CompareTime,
+    };
+
+    /// <summary>Data loss, or a block that is certain on a table that has rows or may have them.</summary>
+    private static bool IsHoldWorthy(TableRisk risk, RiskFinding finding) =>
+        finding.Risk == DeploymentRisk.DataLoss
+        || (finding.Risk == DeploymentRisk.BlockedIfNotEmpty && !finding.Conditional && risk.TargetRowCount is null or > 0);
+
+    private static string StepKey(ObjectKey table, string column) => $"{table.Schema}\u001f{table.Name}\u001f{column}";
+
+    private static TableRisk WithoutHeld(TableRisk risk, HashSet<string> heldKeys)
+    {
+        var findings = risk.Findings.Where(f => !heldKeys.Contains(StepKey(risk.Table, f.Column))).ToList();
+        if (findings.Count == risk.Findings.Count) return risk;
+        var level = findings.Count == 0 ? DeploymentRisk.Safe : findings.Max(f => f.Risk);
+        return risk with { Risk = level, Findings = findings };
+    }
+
+    // Sections
+
+    private static SectionOutput NewSchemas(CompareResult result, SectionContext context)
+    {
+        var script = ModuleScriptGenerator.Generate(result, new ScriptOptions
+        {
+            WrapInTransaction = false,
+            SchemasOnly = true,
+        });
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput Types(CompareResult result, SectionContext context)
+    {
+        var script = TypeScriptGenerator.Generate(result, new TypeScriptOptions
+        {
+            IncludeDrops = context.Options.IncludeDrops && context.Options.DropRemovedTypes,
+            RecreateChangedTableTypes = context.Options.RecreateChangedTableTypes,
+        });
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput Tables(CompareResult result, SectionContext context)
+    {
+        var script = TableScriptGenerator.Generate(result, new TableScriptOptions
+        {
+            IncludeDrops = context.Options.IncludeDrops,
+            ValidateNewConstraints = context.Options.ValidateNewConstraints,
+            HoldBack = context.HoldBack,
+        });
+        return new SectionOutput(script.Sql, script.Included, script.Skipped, script.HadDependencyCycle,
+            HeldBack: script.HeldBack, Gated: script.DataLossActions);
+    }
+
+    private static SectionOutput Modules(CompareResult result, SectionContext context)
+    {
+        var withoutSchemas = With(result, result.Differences.Where(d => d.Key.Kind != ObjectKind.Schema).ToList());
+        var script = ModuleScriptGenerator.Generate(withoutSchemas, new ScriptOptions
+        {
+            WrapInTransaction = false,
+            IncludeDrops = context.Options.IncludeDrops,
+            CreateMissingSchemas = false,
+            TablesHandledElsewhere = true,
+            HandledElsewhere = new HashSet<ObjectKind>(context.HandledKinds),
+        });
+        var outOfScope = script.OutOfScope.Where(k => !context.HandledKinds.Contains(k.Kind)).ToList();
+        return new SectionOutput(script.Sql, script.Included, script.Skipped, script.HadDependencyCycle, outOfScope);
+    }
+
+    /// <summary>
+    /// Removed schemas go last. DROP SCHEMA fails while the schema holds anything, so a schema is
+    /// only dropped when every object it holds on the target is dropped earlier in this script.
+    /// </summary>
+    private static SectionOutput RemovedSchemas(CompareResult result, SectionContext context)
+    {
+        var removed = result.Differences.Where(d => d.Key.Kind == ObjectKind.Schema && d.Kind == DiffKind.Removed).ToList();
+        if (removed.Count == 0 || !context.Options.IncludeDrops)
+            return new SectionOutput(string.Empty, [], [], OutOfScope: removed.Select(d => d.Key).ToList());
+
+        var dropped = result.Differences
+            .Where(d => d.Kind == DiffKind.Removed && context.IncludedSoFar.Contains(d.Key))
+            .Select(d => d.Key)
+            .ToHashSet(ObjectKeyComparer.CaseInsensitive);
+
+        var droppable = new List<ObjectDiff>();
+        var skipped = new List<SkippedObject>();
+        foreach (var diff in removed)
+        {
+            var remaining = result.Target.Objects.Keys.Count(k =>
+                k.Kind != ObjectKind.Schema
+                && string.Equals(k.Schema, diff.Key.Name, StringComparison.OrdinalIgnoreCase)
+                && !dropped.Contains(k));
+            if (remaining == 0) droppable.Add(diff);
+            else skipped.Add(new SkippedObject(diff.Key,
+                $"the schema still holds {remaining} {(remaining == 1 ? "object" : "objects")} this script does not " +
+                "drop, and DROP SCHEMA only works on an empty schema"));
+        }
+
+        var script = ModuleScriptGenerator.Generate(With(result, droppable), new ScriptOptions
+        {
+            WrapInTransaction = false,
+            IncludeDrops = true,
+            CreateMissingSchemas = false,
+        });
+        return new SectionOutput(script.Sql, script.Included, [.. script.Skipped, .. skipped]);
+    }
+}

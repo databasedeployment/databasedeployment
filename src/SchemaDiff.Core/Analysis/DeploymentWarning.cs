@@ -21,26 +21,29 @@ public static class DeploymentWarning
         IReadOnlyList<(CompareResult Comparison, ISet<ObjectKey>? Selection)> segments,
         IReadOnlyDictionary<ObjectKey, long>? rowCounts = null)
     {
+        var blocking = segments.SelectMany(segment => DeploymentRiskAnalyzer.Analyze(segment.Comparison, rowCounts)
+            .Where(r => r.WillBlock && (segment.Selection is null || segment.Selection.Contains(r.Table)))
+            .Select(r => (r, segment.Comparison.Target.Database)));
+        return Render(blocking);
+    }
+
+    /// <summary>Renders the block for risks that were already analyzed, each with the database it applies to.</summary>
+    public static (int Count, string Text) Render(IEnumerable<(TableRisk Risk, string Database)> blocking)
+    {
         var lines = new List<string>();
         var count = 0;
 
-        foreach (var (comparison, selection) in segments)
+        foreach (var (risk, database) in blocking)
         {
-            var blocking = DeploymentRiskAnalyzer.Analyze(comparison, rowCounts)
-                .Where(r => r.WillBlock && (selection is null || selection.Contains(r.Table)));
-
-            foreach (var risk in blocking)
-            {
-                count++;
-                var rows = risk.TargetRowCount is long n
-                    ? string.Create(CultureInfo.InvariantCulture, $"about {n:N0} rows")
-                    : "row count unknown";
-                // [WILL FAIL] fails for sure, [CHECK] only when the existing data breaks the new rule.
-                var tag = risk.ConditionalOnly ? "CHECK    " : "WILL FAIL";
-                lines.Add($"   [{tag}] {Name(risk.Table)} ({comparison.Target.Database}, {rows})");
-                foreach (var finding in risk.Findings.Where(f => f.Risk >= DeploymentRisk.BlockedIfNotEmpty))
-                    lines.Add($"       - {finding.Column}: {finding.Description}");
-            }
+            count++;
+            var rows = risk.TargetRowCount is long n
+                ? string.Create(CultureInfo.InvariantCulture, $"about {n:N0} {(n == 1 ? "row" : "rows")}")
+                : "row count unknown";
+            // [WILL FAIL] fails for sure, [CHECK] only when the existing data breaks the new rule.
+            var tag = risk.ConditionalOnly ? "CHECK    " : "WILL FAIL";
+            lines.Add($"   [{tag}] {Name(risk.Table)} ({database}, {rows})");
+            foreach (var finding in risk.Findings.Where(f => f.Risk >= DeploymentRisk.BlockedIfNotEmpty))
+                lines.Add($"       - {finding.Column}: {finding.Description}");
         }
 
         if (count == 0) return (0, string.Empty);
@@ -54,7 +57,7 @@ public static class DeploymentWarning
         sb.AppendLine("   [CHECK]     fails only when existing rows break the new rule (UNIQUE, CHECK,");
         sb.AppendLine("               FOREIGN KEY, NULL to NOT NULL).");
         sb.AppendLine();
-        foreach (var line in lines) sb.AppendLine(line);
+        foreach (var line in lines) sb.AppendLine(line.Replace("*/", "* /"));
         sb.AppendLine("*/");
         return (count, sb.ToString());
     }
