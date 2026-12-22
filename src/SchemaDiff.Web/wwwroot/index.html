@@ -26,14 +26,70 @@
   </div>
 
   <div class="actions">
+    <button class="btn primary" id="compareBtn" disabled data-i18n="compare">Compare</button>
     <button class="iconbtn" id="langBtn" data-i18n-title="toggleLang" title="Language"><span class="lang" id="langLabel">TR</span></button>
   </div>
 </header>
 
 <div class="statusbar" id="statusbar" data-i18n="pickTwo">Select two connections to compare.</div>
 
-<main class="placeholder">
+<main class="placeholder" id="placeholder">
   <p class="hint" id="placeholderText" data-i18n="pickTwoHint">Choose the source and the target with the buttons above.</p>
+</main>
+
+<main class="workspace" id="workspace" hidden>
+  <section class="upper">
+    <div class="toolbar">
+      <select id="typeFilter" class="select sm" data-i18n-aria="filterType"><option value="" data-i18n="allTypes">All types</option></select>
+      <input type="search" id="search" class="input sm" data-i18n-ph="searchPh" placeholder="search schema or object…">
+      <button class="btn ghost sm" id="selectAllBtn" data-i18n="selectAll">Select all</button>
+      <button class="btn ghost sm" id="selectNoneBtn" data-i18n="selectNone">Clear selection</button>
+      <span class="picked" id="pickedInfo"></span>
+      <div class="grow"></div>
+      <div class="viewtabs" role="tablist">
+        <button class="vtab active" data-view="tree" role="tab" data-i18n="tabDifferences">Differences</button>
+        <button class="vtab" data-view="renames" role="tab"><span data-i18n="tabRenames">Possible renames</span> <b class="badge" id="renameCount">0</b></button>
+      </div>
+    </div>
+
+    <div class="summary" id="summaryBar"></div>
+    <div class="notice" id="noticeBar" hidden></div>
+
+    <div class="gridhead" id="gridhead">
+      <span class="c-type" data-i18n="type">Type</span>
+      <span class="c-name" data-i18n="source">Source</span>
+      <span class="c-mid" data-i18n="action">Action</span>
+      <span class="c-name" data-i18n="target">Target</span>
+    </div>
+
+    <div class="scroll" id="treeWrap" tabindex="0"><div id="tree"></div></div>
+    <div class="scroll" id="renameWrap" hidden></div>
+  </section>
+
+  <div class="splitter" id="splitter" role="separator" aria-orientation="horizontal"></div>
+
+  <section class="lower">
+    <div class="lower-head">
+      <span class="lower-title" id="defTitle" data-i18n="objectDefinitions">Object definitions</span>
+      <div class="lower-actions">
+        <button class="btn ghost sm" id="prevDiff" data-i18n-title="prevDiff" title="Previous difference" disabled>▲</button>
+        <span class="diffcount" id="diffCount"></span>
+        <button class="btn ghost sm" id="nextDiff" data-i18n-title="nextDiff" title="Next difference" disabled>▼</button>
+        <label class="check inline"><input type="checkbox" id="showCanonical"> <span data-i18n="canonicalText">Canonical text</span></label>
+      </div>
+    </div>
+    <div class="diff" id="defBody"><p class="missing" data-i18n="selectRow">Select an object above to see both definitions.</p></div>
+  </section>
+
+  <div class="loading" id="loadingBox" hidden>
+    <div class="loading-card" role="status">
+      <div class="loading-spinner"></div>
+      <div class="loading-step" id="loadingStep"></div>
+      <div class="loading-meta" id="loadingMeta"></div>
+      <div class="loading-bar"><div class="loading-fill" id="loadingFill"></div></div>
+      <button class="btn ghost" id="cancelBtn" data-i18n="cancelCompare">Cancel</button>
+    </div>
+  </div>
 </main>
 </div><!-- .app -->
 
@@ -101,6 +157,7 @@
 </div>
 
 <script src="localization.js"></script>
+<script src="diffview.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
