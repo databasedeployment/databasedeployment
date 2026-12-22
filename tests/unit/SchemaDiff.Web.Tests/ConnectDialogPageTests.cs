@@ -80,6 +80,63 @@ public sealed partial class ConnectDialogPageTests : IClassFixture<WebAppFactory
         Assert.Contains($"'{ConnectionCapabilities.UnsupportedMethod}': 'windowsAuthOnly'", localization);
     }
 
+    [Theory]
+    [InlineData("compareBtn")]
+    [InlineData("workspace")]
+    [InlineData("tree")]
+    [InlineData("typeFilter")]
+    [InlineData("search")]
+    [InlineData("renameWrap")]
+    [InlineData("defBody")]
+    [InlineData("prevDiff")]
+    [InlineData("nextDiff")]
+    [InlineData("showCanonical")]
+    [InlineData("loadingBox")]
+    [InlineData("cancelBtn")]
+    public async Task The_page_has_the_compare_view(string id)
+    {
+        var html = await _client.GetStringAsync("/");
+
+        Assert.Contains($"id=\"{id}\"", html);
+    }
+
+    [Fact]
+    public async Task The_compare_view_uses_the_run_endpoints()
+    {
+        var html = await _client.GetStringAsync("/");
+        var script = await _client.GetStringAsync("/app.js");
+
+        Assert.Contains("<script src=\"diffview.js\"></script>", html);
+        Assert.Contains("new EventSource(`/api/runs/${data.runId}/events`)", script);
+        Assert.Contains("/api/runs/${state.runId}/detail?", script);
+        Assert.Contains("navigator.sendBeacon(`/api/runs/${state.runId}/dispose`)", script);
+        Assert.Contains("/api/runs/${state.runId}/touch", script);
+        Assert.Contains("/api/runs/${state.runId}/cancel", script);
+    }
+
+    [Fact]
+    public async Task The_diff_helpers_are_served()
+    {
+        var script = await _client.GetStringAsync("/diffview.js");
+
+        Assert.Contains("function alignLines(", script);
+        Assert.Contains("function hunkStarts(", script);
+        Assert.Contains("function highlightLines(", script);
+    }
+
+    [Fact]
+    public async Task Every_object_type_has_a_turkish_label()
+    {
+        var localization = await _client.GetStringAsync("/localization.js");
+
+        foreach (var kind in Enum.GetValues<SchemaDiff.Core.Model.ObjectKind>())
+        {
+            var label = SchemaDiff.Core.Model.ObjectKindLabels.Display(kind);
+            Assert.True(localization.Contains($"'{label}': '") || localization.Contains($" {label}: '"),
+                $"No Turkish label for {label}");
+        }
+    }
+
     [Fact]
     public async Task Every_string_of_the_page_exists_in_english_and_turkish()
     {

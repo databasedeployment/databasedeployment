@@ -119,6 +119,18 @@ app.MapPost("/api/runs/{id}/touch", (string id, CompareService compare) =>
     return Results.NoContent();
 });
 
+// Both definitions of one object of a finished comparison, for the side by side view.
+app.MapGet("/api/runs/{id}/detail", (string id, string? type, string? schema, string? name, CompareService compare) =>
+{
+    var session = compare.Get(id);
+    if (session is null) return Results.NotFound();
+    if (string.IsNullOrEmpty(type) || schema is null || string.IsNullOrEmpty(name))
+        return Results.BadRequest(new { error = "type, schema and name are required." });
+
+    var detail = CompareService.Detail(session, type, schema, name);
+    return detail is null ? Results.NotFound() : Results.Ok(detail);
+});
+
 app.MapPost("/api/runs/{id}/cancel", (string id, CompareService compare) =>
 {
     var session = compare.Get(id);

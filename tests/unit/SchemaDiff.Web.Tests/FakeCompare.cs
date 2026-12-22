@@ -9,7 +9,8 @@ namespace SchemaDiff.Web.Tests;
 /// <summary>
 /// Stands in for the real comparison. The source server name decides what happens:
 /// "fails" throws, a name starting with "slow" reports some progress and then waits until it is
-/// cancelled, anything else returns a small result right away.
+/// cancelled, "rich" adds a possible rename and an unreadable procedure to the result, anything else
+/// returns a small result right away.
 /// </summary>
 public sealed class FakeCompare
 {
@@ -55,10 +56,13 @@ public sealed class FakeCompare
         }
 
         progress.EnterPhase(ComparePhase.Done);
-        return Result();
+        return Result(rich: server == "rich");
     }
 
-    private static CompareResult Result()
+    private static ColumnInfo Column(string name, string type, short length = 4) =>
+        new(name, "sys", type, length, 0, 0, IsNullable: true, null, false, false, null);
+
+    private static CompareResult Result(bool rich)
     {
         static ObjectSnapshot Obj(string name, ObjectKind kind, UInt128 hash) =>
             new() { Key = new ObjectKey("dbo", name, kind), Hash = hash };
@@ -70,14 +74,49 @@ public sealed class FakeCompare
             return new DatabaseSnapshot { Server = "srv", Database = name, Objects = dict };
         }
 
+        // The source has an extra Phone column. Scripts and canonical texts feed the definitions panel.
         var changed = Obj("Customer", ObjectKind.Table, 2);
         changed.Parts["columns"] = 20;
+        changed.PartCanonical["columns"] = "Id int|Name nvarchar|Phone varchar";
+        changed.Columns = [Column("Id", "int"), Column("Name", "nvarchar", 100), Column("Phone", "varchar", 32)];
+        changed.Canonical = "TABLE [dbo].[Customer] (Id int, Name nvarchar(50), Phone varchar(32))";
+        changed.DisplayScript = "CREATE TABLE [dbo].[Customer] (\n  [Id] int,\n  [Name] nvarchar(50),\n  [Phone] varchar(32)\n);";
         var before = Obj("Customer", ObjectKind.Table, 1);
         before.Parts["columns"] = 10;
+        before.PartCanonical["columns"] = "Id int|Name nvarchar";
+        before.Columns = [Column("Id", "int"), Column("Name", "nvarchar", 100)];
+        before.Canonical = "TABLE [dbo].[Customer] (Id int, Name nvarchar(50))";
+        before.DisplayScript = "CREATE TABLE [dbo].[Customer] (\n  [Id] int,\n  [Name] nvarchar(50)\n);";
 
-        var source = Db("Sales", changed, Obj("NewView", ObjectKind.View, 3), Obj("Same", ObjectKind.Procedure, 4));
+        var newView = Obj("NewView", ObjectKind.View, 3);
+        newView.DisplayScript = "CREATE VIEW dbo.NewView AS SELECT 1 AS One";
+
+        var source = Db("Sales", changed, newView, Obj("Same", ObjectKind.Procedure, 4));
         var target = Db("Sales", before, Obj("OldProc", ObjectKind.Procedure, 5), Obj("Same", ObjectKind.Procedure, 4));
         target.Report.Warnings.Add("row counts could not be read");
+
+        if (rich)
+        {
+            // Client and Account share their column list, so they look like a rename.
+            static ObjectSnapshot Renamed(string name)
+            {
+                var table = Obj(name, ObjectKind.Table, 9);
+                table.PartCanonical["columns"] = "Id int|Code char";
+                table.Columns = [Column("Id", "int"), Column("Code", "char", 3)];
+                return table;
+            }
+
+            static ObjectSnapshot Encrypted(UInt128 hash) => new()
+            {
+                Key = new ObjectKey("dbo", "Secret", ObjectKind.Procedure),
+                Hash = hash,
+                Incomparable = true,
+                IncomparableReason = "the module is encrypted",
+            };
+
+            source = Db("Sales", [.. source.Objects.Values, Renamed("Client"), Encrypted(7)]);
+            target = Db("Sales", [.. target.Objects.Values, Renamed("Account"), Encrypted(8)]);
+        }
 
         return SchemaComparer.Compare(source, target);
     }

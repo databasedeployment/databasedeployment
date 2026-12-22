@@ -16,7 +16,29 @@ const state = {
   source: null,
   target: null,
   editing: null,
+
+  // The comparison of this tab. The server keeps it in a session until the tab closes.
+  runId: null,
+  events: null,
+  result: null,
+  loading: null,
+
+  // Tree state. Keys of objects are "Type|schema|name".
+  checked: new Set(),
+  expanded: new Set(),
+  collapsed: new Set(),
+  selected: null,
+  view: 'tree',
+
+  // Definitions panel.
+  detail: null,
+  detailSeq: 0,
+  hunks: [],
+  hunkIndex: -1,
 };
+
+const num = (n) => (n ?? 0).toLocaleString(LANG === 'tr' ? 'tr-TR' : 'en-US');
+const typeLabel = (label) => uiLabel(label, LANG);
 
 // What the backend supports on this machine: the authentication methods it accepts and the store for
 // saved passwords (null when passwords cannot be saved). Null until the answer arrives.
@@ -243,8 +265,8 @@ function confirmConnection() {
   if (!connection.database) { setConnStatus({ key: 'databaseRequired' }, 'error'); return; }
 
   state[state.editing] = connection;
-  renderEndpoints();
   closeConnect();
+  pairChanged();
 }
 
 // The database list loads by itself once the connection details are complete, instead of through a
@@ -258,7 +280,8 @@ function connSig() {
 function maybeLoadDatabases() {
   const c = readDialogConnection();
   if (!c.server) return;
-  if (c.authentication === 'SqlLogin' && !c.userName) return;
+  // A SQL login without a password would only fail, unless a saved password is picked from the list.
+  if (c.authentication === 'SqlLogin' && (!c.userName || (!c.password && !c.id))) return;
   const sig = connSig();
   if (dbLoading || sig === dbLoadedSig) return;
   dbLoading = true;
@@ -275,21 +298,637 @@ function renderEndpoints() {
     button.classList.toggle('unset', !connection);
     value.textContent = connection ? `${connection.server}.${connection.database}` : t('selectConnection');
   }
-
-  const status = $('statusbar');
-  if (state.source && state.target) {
-    status.textContent = t('pairReady', {
-      source: `${state.source.server}.${state.source.database}`,
-      target: `${state.target.server}.${state.target.database}`,
-    });
-  } else {
-    status.textContent = t('pickTwo');
+  $('compareBtn').disabled = !(state.source && state.target) || Boolean(state.loading);
+  if (!state.result && !state.loading) {
+    setStatus(state.source && state.target
+      ? { key: 'pairReady', vars: { source: endpointLabel(state.source), target: endpointLabel(state.target) } }
+      : { key: 'pickTwo' });
   }
 }
 
+const endpointLabel = (c) => `${c.server}.${c.database}`;
+
 function swapEndpoints() {
   [state.source, state.target] = [state.target, state.source];
+  pairChanged();
+}
+
+// A result belongs to the pair it was made for. Once the pair changes it is dropped, so it can
+// never be mistaken for the result of the new pair.
+function pairChanged() {
+  if (state.result) {
+    releaseSession();
+    state.result = null;
+    showWorkspace(false);
+  }
   renderEndpoints();
+}
+
+// ================= status bar =================
+
+// Either a message key, translated again when the language changes, or raw text from the server.
+let status = { key: 'pickTwo' };
+function setStatus(next, kind = '') {
+  status = { ...next, kind };
+  renderStatus();
+}
+function renderStatus() {
+  const bar = $('statusbar');
+  bar.textContent = status.key ? t(status.key, status.vars) : serverMessage(LANG, status.text ?? '');
+  bar.className = `statusbar ${status.kind ?? ''}`;
+}
+
+// ================= comparison =================
+
+async function compare() {
+  if (!state.source || !state.target || state.loading) return;
+
+  state.events?.close();
+  releaseSession();
+  state.result = null;
+  state.checked.clear();
+  state.expanded.clear();
+  state.collapsed.clear();
+  state.selected = null;
+  state.detail = null;
+  setStatus({ key: 'startingCompare' }, 'busy');
+
+  let data;
+  try {
+    const response = await fetch('/api/compare', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: state.source, target: state.target, options: compareOptions() }),
+    });
+    data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? t('couldNotStart'));
+  } catch (error) {
+    setStatus({ text: error.message }, 'error');
+    return;
+  }
+
+  state.runId = data.runId;
+  startKeepAlive();
+  startLoading(data.source, data.target);
+
+  const events = new EventSource(`/api/runs/${data.runId}/events`);
+  state.events = events;
+  let done = false;
+
+  events.addEventListener('progress', (event) => {
+    if (!done) setProgress(JSON.parse(event.data));
+  });
+
+  events.addEventListener('result', (event) => {
+    done = true;
+    events.close();
+    stopLoading();
+    showResult(JSON.parse(event.data));
+  });
+
+  events.addEventListener('failed', (event) => {
+    done = true;
+    events.close();
+    stopLoading();
+    setStatus({ text: JSON.parse(event.data).error }, 'error');
+  });
+
+  // The stream also reports an error when the server ends it normally, so only an early end counts.
+  events.onerror = () => {
+    if (done) return;
+    events.close();
+    stopLoading();
+    setStatus({ key: 'connectionLost' }, 'error');
+  };
+}
+
+// Options of the comparison. The settings panel fills them in, until then the server defaults apply.
+function compareOptions() {
+  return null;
+}
+
+async function cancelCompare() {
+  if (!state.runId) return;
+  $('cancelBtn').disabled = true;
+  await fetch(`/api/runs/${state.runId}/cancel`, { method: 'POST' }).catch(() => {});
+}
+
+function showResult(result) {
+  state.result = result;
+  // Like SSDT every difference starts selected, the script then deploys everything that differs.
+  for (const change of result.changes) if (deployable(change)) state.checked.add(objKey(change));
+  showWorkspace(true);
+  fillTypeFilter();
+  showView('tree');
+  renderAll();
+  renderDetail();
+  setStatus({ key: 'resultLine', vars: resultVars(result) });
+}
+
+function resultVars(r) {
+  return {
+    source: r.sourceLabel, target: r.targetLabel,
+    objects: num(r.sourceObjects), differences: num(r.changes.length),
+    equal: num(r.equal), seconds: (r.durationMs / 1000).toFixed(1),
+  };
+}
+
+function showWorkspace(on) {
+  $('workspace').hidden = !on;
+  $('placeholder').hidden = on;
+}
+
+// ================= progress =================
+
+const PHASE_KEYS = {
+  connecting: 'phaseConnecting', extracting: 'phaseExtracting', building: 'phaseBuilding',
+  comparing: 'phaseComparing', done: 'phaseDone',
+};
+
+function startLoading(source, target) {
+  state.loading = { start: performance.now(), percent: 0, phase: 'connecting', source, target };
+  $('cancelBtn').disabled = false;
+  showWorkspace(true);
+  $('loadingBox').hidden = false;
+  renderEndpoints();
+  renderLoading();
+  clearInterval(state.loadingTimer);
+  // The elapsed time is counted here, progress events may be minutes apart on a slow server.
+  state.loadingTimer = setInterval(renderLoading, 250);
+}
+
+function stopLoading() {
+  clearInterval(state.loadingTimer);
+  state.loading = null;
+  $('loadingBox').hidden = true;
+  if (!state.result) showWorkspace(false);
+  renderEndpoints();
+}
+
+function setProgress(data) {
+  if (!state.loading) return;
+  if (typeof data.percent === 'number') state.loading.percent = data.percent;
+  if (data.phase) state.loading.phase = data.phase;
+  renderLoading();
+}
+
+function renderLoading() {
+  const l = state.loading;
+  if (!l) return;
+  const percent = Math.max(0, Math.min(100, l.percent));
+  const seconds = Math.round((performance.now() - l.start) / 1000);
+  $('loadingStep').textContent = t(PHASE_KEYS[l.phase] ?? 'phaseConnecting');
+  $('loadingMeta').textContent = t('progressMeta', { percent, seconds });
+  $('loadingFill').style.width = `${percent}%`;
+  setStatus({ key: 'progressLine', vars: { source: l.source, target: l.target, percent } }, 'busy');
+}
+
+// ================= session lifetime =================
+
+// The server keeps the result of this tab until the tab says it is closed. A regular touch tells it
+// that the tab is still open, a browser that crashed simply stops touching.
+function startKeepAlive() {
+  clearInterval(state.keepAlive);
+  state.keepAlive = setInterval(() => {
+    if (state.runId) fetch(`/api/runs/${state.runId}/touch`, { method: 'POST' }).catch(() => {});
+  }, 60_000);
+}
+
+function releaseSession() {
+  if (!state.runId) return;
+  navigator.sendBeacon(`/api/runs/${state.runId}/dispose`);
+  state.runId = null;
+  clearInterval(state.keepAlive);
+}
+
+// ================= result tree =================
+
+// SSDT order: what is dropped, what changes, what is created. Objects that could not be read come
+// last, they are never deployed and are never counted as equal.
+const GROUPS = [
+  { action: 'Delete', cls: 'delete', key: 'groupDelete' },
+  { action: 'Change', cls: 'change', key: 'groupChange' },
+  { action: 'Add', cls: 'add', key: 'groupAdd' },
+  { action: 'Indeterminate', cls: 'indet', key: 'groupIndeterminate' },
+];
+
+const ACTION_ICON = { Add: '+', Change: '~', Delete: '−', Indeterminate: '?' };
+
+// Folder order inside an object, as in the SSDT tree. Unknown folders follow alphabetically.
+const CATEGORY_ORDER = ['Columns', 'Primary Key', 'Unique Constraints', 'Indexes', 'Foreign Keys',
+  'Check Constraints', 'Default Constraints', 'Statistics', 'XML Indexes', 'Spatial Indexes',
+  'Full-Text', 'Properties', 'Set Options', 'Permissions', 'Extended Properties', 'Database Settings'];
+
+const objKey = (c) => `${c.objectType}|${c.schema}|${c.name}`;
+const deployable = (c) => c.action !== 'Indeterminate';
+const fullName = (c) => (!c.schema || c.objectType === 'Schema' ? c.name : `${c.schema}.${c.name}`);
+
+function visibleChanges() {
+  if (!state.result) return [];
+  const term = $('search').value.trim().toLowerCase();
+  const type = $('typeFilter').value;
+  return state.result.changes.filter((c) =>
+    (!type || c.objectType === type) && (!term || `${c.schema}.${c.name}`.toLowerCase().includes(term)));
+}
+
+function fillTypeFilter() {
+  const types = [...new Set(state.result.changes.map((c) => c.objectType))].sort();
+  const current = $('typeFilter').value;
+  $('typeFilter').innerHTML = `<option value="">${esc(t('allTypes'))}</option>` +
+    types.map((ty) => `<option value="${esc(ty)}" ${ty === current ? 'selected' : ''}>${esc(typeLabel(ty))}</option>`).join('');
+}
+
+// Objects that take part in a possible rename, flagged in the tree.
+function renameKeys() {
+  const keys = new Map();
+  for (const r of state.result?.renames ?? []) {
+    keys.set(`${r.objectType}|${r.removedSchema}|${r.removedName}`, `${r.addedSchema}.${r.addedName}`);
+    keys.set(`${r.objectType}|${r.addedSchema}|${r.addedName}`, `${r.removedSchema}.${r.removedName}`);
+  }
+  return keys;
+}
+
+function renderTree() {
+  const tree = $('tree');
+  if (!state.result) { tree.innerHTML = ''; return; }
+
+  const changes = visibleChanges();
+  if (state.result.changes.length === 0) {
+    tree.innerHTML = `<p class="missing">${esc(t('noDifferences'))}</p>`;
+    return;
+  }
+  if (changes.length === 0) {
+    tree.innerHTML = `<p class="missing">${esc(t('noMatch'))}</p>`;
+    return;
+  }
+
+  const renames = renameKeys();
+  let html = '';
+  for (const group of GROUPS) {
+    const rows = changes.filter((c) => c.action === group.action);
+    if (rows.length === 0) continue;
+
+    const groupKey = group.action;
+    const open = !state.collapsed.has(groupKey);
+    html += headerRow('group', group.cls, groupKey, 0, t(group.key), rows, open);
+    if (!open) continue;
+
+    for (const type of [...new Set(rows.map((c) => c.objectType))].sort()) {
+      const typeRows = rows.filter((c) => c.objectType === type);
+      const typeKey = `${group.action}#${type}`;
+      const typeOpen = !state.collapsed.has(typeKey);
+      html += headerRow('type-group', group.cls, typeKey, 1, typeLabel(type), typeRows, typeOpen);
+      if (!typeOpen) continue;
+
+      for (const change of typeRows) {
+        html += objectRow(change, renames);
+        if (!state.expanded.has(objKey(change))) continue;
+        for (const category of orderedCategories(change.children)) {
+          html += `<div class="row-cat"><span class="c-type ind-3">${esc(typeLabel(category))}</span><span></span><span></span><span></span></div>`;
+          for (const child of change.children.filter((ch) => ch.category === category)) html += childRow(child);
+        }
+      }
+    }
+  }
+
+  if (state.result.truncated)
+    html += `<p class="missing">${esc(t('listLimited', { n: num(state.result.changes.length) }))}</p>`;
+
+  const scroll = $('treeWrap').scrollTop;
+  tree.innerHTML = html;
+  $('treeWrap').scrollTop = scroll;
+  renderPicked();
+}
+
+// A group or type header with a check box that selects every deployable object below it.
+function headerRow(cls, actionCls, key, depth, label, rows, open) {
+  const pickable = rows.filter(deployable);
+  const picked = pickable.filter((c) => state.checked.has(objKey(c))).length;
+  const box = pickable.length === 0 ? '' :
+    `<input type="checkbox" class="pick" data-pick-group="${esc(key)}" ${picked === pickable.length ? 'checked' : ''}
+       ${picked > 0 && picked < pickable.length ? 'data-mixed="true"' : ''} aria-label="${esc(t('selectGroup', { g: label }))}">`;
+  return `<div class="${cls} ${actionCls}" data-toggle-group="${esc(key)}">
+    <span class="c-type ind-${depth}"><span class="caret">${open ? '▾' : '▸'}</span>
+      <span class="gname">${esc(label)}</span><span class="gcount">${num(rows.length)}</span></span>
+    <span></span><span class="c-mid">${box}</span><span></span>
+  </div>`;
+}
+
+function objectRow(change, renames) {
+  const key = objKey(change);
+  const name = esc(fullName(change));
+  const expandable = change.children.length > 0;
+  const open = state.expanded.has(key);
+  const selected = state.selected === key ? ' selected' : '';
+  const dim = deployable(change) && !state.checked.has(key) ? ' dim' : '';
+  const box = deployable(change)
+    ? `<input type="checkbox" class="pick" data-pick="${esc(key)}" ${state.checked.has(key) ? 'checked' : ''} aria-label="${esc(t('include', { name: fullName(change) }))}">`
+    : '';
+  const rename = renames.has(key)
+    ? `<span class="flag rename" title="${esc(t('renameFlagTip', { other: renames.get(key) }))}">${esc(t('renameFlag'))}</span>` : '';
+  const note = change.action === 'Indeterminate'
+    ? `<span class="note">${esc(t('unreadableBecause', { reason: change.note ?? '' }))}</span>` : '';
+
+  return `<div class="row-obj${selected}${dim}" data-key="${esc(key)}" tabindex="-1">
+    <span class="c-type ind-2"><span class="caret" data-expand="${esc(key)}">${expandable ? (open ? '▾' : '▸') : ''}</span></span>
+    <span class="c-name">${change.action === 'Delete' ? '' : name}${change.action === 'Add' ? rename : ''}</span>
+    <span class="c-mid">${box}<span class="act ${change.action}" title="${esc(t('action' + change.action))}">${ACTION_ICON[change.action]}</span></span>
+    <span class="c-name">${change.action === 'Add' ? '' : name}${change.action === 'Delete' ? rename : ''}${note}</span>
+  </div>`;
+}
+
+function childRow(child) {
+  const name = esc(child.qualifiedName);
+  const detail = child.detail ? `<span class="child-detail">${esc(child.detail)}</span>` : '';
+  return `<div class="row-child">
+    <span class="c-type ind-4">${esc(typeLabel(child.itemType))}</span>
+    <span class="c-name">${child.action === 'Delete' ? '' : name}</span>
+    <span class="c-mid"><span class="act ${child.action}">${ACTION_ICON[child.action]}</span></span>
+    <span class="c-name">${child.action === 'Add' ? '' : name}${detail}</span>
+  </div>`;
+}
+
+function orderedCategories(children) {
+  const present = new Set(children.map((c) => c.category));
+  return [...CATEGORY_ORDER.filter((c) => present.has(c)),
+    ...[...present].filter((c) => !CATEGORY_ORDER.includes(c)).sort()];
+}
+
+// Group boxes are drawn checked or not, a partly selected group shows the mixed state.
+function markMixedBoxes() {
+  for (const box of $('tree').querySelectorAll('[data-mixed]')) box.indeterminate = true;
+}
+
+function onTreeClick(e) {
+  const target = e.target;
+
+  if (target.dataset.pickGroup !== undefined) {
+    const key = target.dataset.pickGroup;
+    const [action, type] = key.split('#');
+    for (const c of visibleChanges())
+      if (deployable(c) && c.action === action && (!type || c.objectType === type))
+        target.checked ? state.checked.add(objKey(c)) : state.checked.delete(objKey(c));
+    renderAll();
+    return;
+  }
+
+  if (target.dataset.pick !== undefined) {
+    target.checked ? state.checked.add(target.dataset.pick) : state.checked.delete(target.dataset.pick);
+    renderAll();
+    return;
+  }
+
+  if (target.dataset.expand) {
+    toggle(state.expanded, target.dataset.expand);
+    renderTree();
+    markMixedBoxes();
+    return;
+  }
+
+  const header = target.closest('[data-toggle-group]');
+  if (header) {
+    toggle(state.collapsed, header.dataset.toggleGroup);
+    renderTree();
+    markMixedBoxes();
+    return;
+  }
+
+  const row = target.closest('.row-obj');
+  if (row) selectObject(row.dataset.key);
+}
+
+const toggle = (set, key) => (set.has(key) ? set.delete(key) : set.add(key));
+
+function selectObject(key) {
+  state.selected = key;
+  renderTree();
+  markMixedBoxes();
+  $('tree').querySelector('.row-obj.selected')?.scrollIntoView({ block: 'nearest' });
+  const change = state.result?.changes.find((c) => objKey(c) === key);
+  if (change) loadDetail(change);
+}
+
+// Up and down move through the objects of the tree, right and left open and close the selected one,
+// space includes or leaves out the selected object.
+function onTreeKey(e) {
+  if (!state.result) return;
+  const rows = [...$('tree').querySelectorAll('.row-obj')];
+  const index = rows.findIndex((r) => r.dataset.key === state.selected);
+
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const next = rows[Math.max(0, Math.min(rows.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (next) selectObject(next.dataset.key);
+  } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && state.selected) {
+    e.preventDefault();
+    const open = e.key === 'ArrowRight';
+    if (open !== state.expanded.has(state.selected)) toggle(state.expanded, state.selected);
+    renderTree();
+    markMixedBoxes();
+  } else if (e.key === ' ' && state.selected) {
+    e.preventDefault();
+    const change = state.result.changes.find((c) => objKey(c) === state.selected);
+    if (change && deployable(change)) { toggle(state.checked, state.selected); renderAll(); }
+  }
+}
+
+function renderPicked() {
+  const deployableCount = state.result ? state.result.changes.filter(deployable).length : 0;
+  $('pickedInfo').textContent = state.result
+    ? t('pickedInfo', { n: num(state.checked.size), total: num(deployableCount) }) : '';
+}
+
+function selectAll(on) {
+  for (const c of visibleChanges()) if (deployable(c)) on ? state.checked.add(objKey(c)) : state.checked.delete(objKey(c));
+  renderAll();
+}
+
+// ================= summary, notices and renames =================
+
+function renderSummary() {
+  const r = state.result;
+  if (!r) { $('summaryBar').innerHTML = ''; return; }
+  const chip = (cls, key, n) => `<span class="chip ${cls}"><b>${num(n)}</b> ${esc(t(key))}</span>`;
+  $('summaryBar').innerHTML =
+    chip('delete', 'countDelete', r.deleteCount) + chip('change', 'countChange', r.changeCount) +
+    chip('add', 'countAdd', r.addCount) +
+    (r.indeterminateCount ? chip('indet', 'countIndeterminate', r.indeterminateCount) : '') +
+    chip('equal', 'countEqual', r.equal) +
+    `<span class="chip muted">${esc(t('durationChip', { seconds: (r.durationMs / 1000).toFixed(1) }))}</span>`;
+
+  const notices = [];
+  if (r.indeterminateCount)
+    notices.push(`<p class="warn">${esc(t('indeterminateNotice', { n: num(r.indeterminateCount) }))}</p>`);
+  if (r.renames.length)
+    notices.push(`<p class="warn">${esc(t('renameNotice', { n: num(r.renames.length) }))}</p>`);
+  for (const w of r.warnings) notices.push(`<p>${esc(w)}</p>`);
+  $('noticeBar').innerHTML = notices.join('');
+  $('noticeBar').hidden = notices.length === 0;
+  $('renameCount').textContent = num(r.renames.length);
+}
+
+function renderRenames() {
+  const renames = state.result?.renames ?? [];
+  if (renames.length === 0) {
+    $('renameWrap').innerHTML = `<p class="missing">${esc(t('noRenames'))}</p>`;
+    return;
+  }
+  $('renameWrap').innerHTML = `<p class="hint pad">${esc(t('renamesIntro'))}</p>
+    <table class="grid">
+      <thead><tr><th>${esc(t('type'))}</th><th>${esc(t('renameOld'))}</th><th></th><th>${esc(t('renameNew'))}</th><th>${esc(t('renameBasis'))}</th></tr></thead>
+      <tbody>${renames.map((r) => `<tr>
+        <td>${esc(typeLabel(r.objectType))}</td>
+        <td class="mono"><a href="#" data-goto="${esc(`${r.objectType}|${r.removedSchema}|${r.removedName}`)}">${esc(r.removedSchema)}.${esc(r.removedName)}</a></td>
+        <td>→</td>
+        <td class="mono"><a href="#" data-goto="${esc(`${r.objectType}|${r.addedSchema}|${r.addedName}`)}">${esc(r.addedSchema)}.${esc(r.addedName)}</a></td>
+        <td>${esc(t(r.basis.startsWith('identical column') ? 'basisColumns' : 'basisBody'))}</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+}
+
+function showView(view) {
+  state.view = view;
+  for (const tab of document.querySelectorAll('.vtab')) tab.classList.toggle('active', tab.dataset.view === view);
+  $('treeWrap').hidden = view !== 'tree';
+  $('gridhead').hidden = view !== 'tree';
+  $('renameWrap').hidden = view !== 'renames';
+}
+
+function renderAll() {
+  renderSummary();
+  renderTree();
+  markMixedBoxes();
+  renderRenames();
+}
+
+// ================= definitions panel =================
+
+async function loadDetail(change) {
+  state.detail = { loading: true, change };
+  renderDetail();
+
+  // Moving quickly through the tree sends several requests, only the answer to the last one is drawn.
+  const seq = ++state.detailSeq;
+  const query = new URLSearchParams({ type: change.objectType, schema: change.schema, name: change.name });
+  try {
+    const response = await fetch(`/api/runs/${state.runId}/detail?${query}`);
+    if (seq !== state.detailSeq) return;
+    state.detail = response.ok ? { change, data: await response.json() } : { change, missing: true };
+  } catch {
+    if (seq !== state.detailSeq) return;
+    state.detail = { change, missing: true };
+  }
+  if (seq === state.detailSeq) renderDetail();
+}
+
+function renderDetail() {
+  const detail = state.detail;
+  const body = $('defBody');
+  state.hunks = [];
+  state.hunkIndex = -1;
+
+  if (!detail) {
+    $('defTitle').textContent = t('objectDefinitions');
+    body.innerHTML = `<p class="missing">${esc(t('selectRow'))}</p>`;
+    updateDiffNav();
+    return;
+  }
+
+  const change = detail.change;
+  $('defTitle').textContent = `${typeLabel(change.objectType)} ${fullName(change)}`;
+  if (detail.loading || detail.missing) {
+    body.innerHTML = `<p class="missing">${esc(t(detail.loading ? 'loading' : 'noDefinition'))}</p>`;
+    updateDiffNav();
+    return;
+  }
+
+  const d = detail.data;
+  if (d.sourceUnreadable || d.targetUnreadable) {
+    body.innerHTML = `<div class="unreadable">
+      <p><b>${esc(t('cannotCompare'))}</b></p>
+      ${d.sourceUnreadable ? `<p>${esc(t('source'))}: ${esc(d.sourceUnreadable)}</p>` : ''}
+      ${d.targetUnreadable ? `<p>${esc(t('target'))}: ${esc(d.targetUnreadable)}</p>` : ''}
+      <p class="hint">${esc(t('cannotCompareHint'))}</p></div>`;
+    updateDiffNav();
+    return;
+  }
+
+  // The script is the full text. Some differences (permissions, extended properties, settings) do not
+  // show in the CREATE text, both scripts then look the same while the canonical texts differ. In that
+  // case the canonical text is shown, an empty diff would read as "no difference".
+  const hasScript = d.sourceScript !== null || d.targetScript !== null;
+  const scriptsSame = hasScript && (d.sourceScript ?? '') === (d.targetScript ?? '')
+    && (d.sourceText ?? '') !== (d.targetText ?? '');
+  const useScript = hasScript && !$('showCanonical').checked && !scriptsSame;
+  const left = useScript ? d.sourceScript : d.sourceText;
+  const right = useScript ? d.targetScript : d.targetText;
+  const leftExists = change.action !== 'Add';
+  const rightExists = change.action !== 'Delete';
+
+  const rows = alignLines(leftExists ? left ?? '' : '', rightExists ? right ?? '' : '');
+  state.hunks = hunkStarts(rows);
+  const starts = new Set(state.hunks);
+  const leftHtml = useScript && leftExists ? highlightLines((left ?? '').split('\n')) : null;
+  const rightHtml = useScript && rightExists ? highlightLines((right ?? '').split('\n')) : null;
+
+  const pane = (side, highlighted) => rows.map((row, i) => {
+    const hunk = starts.has(i) ? ' hunk' : '';
+    if (row[side] === null) return `<div class="dline pad${hunk}" data-row="${i}"><span class="ln"></span><span></span></div>`;
+    // Seen from the deployment: a line only in the source is added to the target, a line only on the
+    // target is removed from it.
+    const cls = row.type === 'same' ? '' : (side === 'left' ? ' add' : ' del');
+    const no = row[`${side}No`];
+    const code = (highlighted ? highlighted[no - 1] : esc(row[side])) || '&nbsp;';
+    return `<div class="dline${cls}${hunk}" data-row="${i}"><span class="ln">${no}</span><span class="code">${code}</span></div>`;
+  }).join('');
+
+  const side = (exists, sideKey, html) => `<div class="diff-pane">
+      <div class="pane-head">${esc(t(sideKey))}${exists ? '' : ` · ${esc(t('notOnThisSide'))}`}</div>
+      ${exists ? html : `<p class="missing">${esc(t('notOnThisSide'))}</p>`}</div>`;
+
+  body.innerHTML = (scriptsSame && !$('showCanonical').checked ? `<p class="diff-hint">${esc(t('metaOnlyDiff'))}</p>` : '') +
+    `<div class="diff-grid">${side(leftExists, 'source', pane('left', leftHtml))}${side(rightExists, 'target', pane('right', rightHtml))}</div>`;
+
+  updateDiffNav();
+  if (state.hunks.length) gotoHunk(0);
+}
+
+function updateDiffNav() {
+  const total = state.hunks.length;
+  const comparable = state.detail?.data && !state.detail.data.sourceUnreadable && !state.detail.data.targetUnreadable;
+  $('diffCount').textContent = comparable
+    ? (total === 0 ? t('noLineDiff') : t('diffOfTotal', { i: Math.max(1, state.hunkIndex + 1), n: total })) : '';
+  $('prevDiff').disabled = total === 0;
+  $('nextDiff').disabled = total === 0;
+}
+
+// Brings the block to the middle of the panel, so the lines around it are visible too.
+function gotoHunk(index) {
+  const total = state.hunks.length;
+  if (total === 0) return;
+  state.hunkIndex = ((index % total) + total) % total;
+  const row = state.hunks[state.hunkIndex];
+  for (const el of $('defBody').querySelectorAll('.dline.current')) el.classList.remove('current');
+  for (const el of $('defBody').querySelectorAll(`.dline[data-row="${row}"]`)) {
+    el.classList.add('current');
+  }
+  $('defBody').querySelector(`.dline[data-row="${row}"]`)?.scrollIntoView({ block: 'center' });
+  updateDiffNav();
+}
+
+// ================= splitter =================
+
+// Dragging the bar between the tree and the definitions moves the space between them.
+function startSplitDrag(e) {
+  const workspace = $('workspace');
+  const top = workspace.getBoundingClientRect().top;
+  const move = (ev) => {
+    const height = Math.max(120, Math.min(workspace.clientHeight - 140, ev.clientY - top));
+    workspace.style.setProperty('--upper', `${height}px`);
+  };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  e.preventDefault();
 }
 
 // ================= events =================
@@ -297,6 +936,8 @@ function swapEndpoints() {
 $('sourceBtn').addEventListener('click', () => openConnect('source'));
 $('targetBtn').addEventListener('click', () => openConnect('target'));
 $('swapBtn').addEventListener('click', swapEndpoints);
+$('compareBtn').addEventListener('click', compare);
+$('cancelBtn').addEventListener('click', cancelCompare);
 
 $('connClose').addEventListener('click', closeConnect);
 $('connCancel').addEventListener('click', closeConnect);
@@ -315,12 +956,50 @@ $('connDialog').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); confirmConnection(); }
 });
 
+$('tree').addEventListener('click', onTreeClick);
+$('treeWrap').addEventListener('keydown', onTreeKey);
+$('typeFilter').addEventListener('change', () => { renderTree(); markMixedBoxes(); });
+$('search').addEventListener('input', () => { renderTree(); markMixedBoxes(); });
+$('selectAllBtn').addEventListener('click', () => selectAll(true));
+$('selectNoneBtn').addEventListener('click', () => selectAll(false));
+for (const tab of document.querySelectorAll('.vtab')) tab.addEventListener('click', () => showView(tab.dataset.view));
+$('renameWrap').addEventListener('click', (e) => {
+  const key = e.target.dataset.goto;
+  if (!key) return;
+  e.preventDefault();
+  showView('tree');
+  selectObject(key);
+});
+
+$('prevDiff').addEventListener('click', () => gotoHunk(state.hunkIndex - 1));
+$('nextDiff').addEventListener('click', () => gotoHunk(state.hunkIndex + 1));
+$('showCanonical').addEventListener('change', renderDetail);
+$('splitter').addEventListener('pointerdown', startSplitDrag);
+
+// F8 and Shift+F8 jump between the differences of the open definition, like the next and previous
+// difference commands of Visual Studio.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'F8' || !state.hunks.length) return;
+  e.preventDefault();
+  gotoHunk(state.hunkIndex + (e.shiftKey ? -1 : 1));
+});
+
+window.addEventListener('pagehide', releaseSession);
+
 $('langBtn').addEventListener('click', () => {
   LANG = LANG === 'en' ? 'tr' : 'en';
   writeSetting('lang', LANG);
   applyI18n();
   renderEndpoints();
   renderConnStatus();
+  renderStatus();
+  if (state.result) {
+    fillTypeFilter();
+    renderAll();
+    renderDetail();
+    setStatus({ key: 'resultLine', vars: resultVars(state.result) });
+  }
+  renderLoading();
 });
 
 applyI18n();

@@ -62,13 +62,29 @@ public sealed record CompareRequest(
     ConnectionDto Target,
     CompareOptionsDto? Options);
 
-/// <summary>One object that differs. Action is Add, Change, Delete or Indeterminate, seen from the target.</summary>
-public sealed record ObjectDiffDto(
+/// <summary>
+/// One item inside a changed object, a node of the drill-down under an object in the result tree.
+/// Category is the folder ("Columns", "Indexes" and so on), ItemType the kind of the item.
+/// </summary>
+public sealed record ChildChangeDto(
+    string Action, string Category, string ItemType, string Name, string QualifiedName, string? Detail);
+
+/// <summary>
+/// One object that differs, seen from the target. Action is Add, Change, Delete or Indeterminate.
+/// An indeterminate object could not be read on at least one side, Note says why.
+/// </summary>
+public sealed record ObjectChangeDto(
     string Action,
     string ObjectType,
     string Schema,
     string Name,
-    string[] ChangedParts);
+    ChildChangeDto[] Children,
+    long? Rows,
+    string? Note);
+
+/// <summary>A removed and an added object with the same structure, most likely a rename.</summary>
+public sealed record RenameDto(
+    string ObjectType, string RemovedSchema, string RemovedName, string AddedSchema, string AddedName, string Basis);
 
 public sealed record CompareResultDto(
     string RunId,
@@ -83,5 +99,23 @@ public sealed record CompareResultDto(
     int IndeterminateCount,
     double DurationMs,
     string[] Warnings,
-    ObjectDiffDto[] Changes,
-    bool Truncated);
+    ObjectChangeDto[] Changes,
+    bool Truncated,
+    RenameDto[] Renames);
+
+/// <summary>
+/// Both sides of one object for the definitions panel. The script is the full text (the original
+/// body of a module, the generated CREATE of a table), the text is the canonical form the
+/// comparison used. A side where the object does not exist is null, and an object that could not
+/// be read carries the reason instead of a definition.
+/// </summary>
+public sealed record ObjectDetailDto(
+    string ObjectType,
+    string Schema,
+    string Name,
+    string? SourceScript,
+    string? TargetScript,
+    string? SourceText,
+    string? TargetText,
+    string? SourceUnreadable,
+    string? TargetUnreadable);
