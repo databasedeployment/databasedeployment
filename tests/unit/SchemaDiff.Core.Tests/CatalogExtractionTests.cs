@@ -14,7 +14,7 @@ public class CatalogExtractionTests(CatalogExtractionTests.Extracted extracted)
     // Full-text objects are not created here because the Linux SQL Server image ships without
     // Full-Text Search. Their queries still run and must not fail.
     // Express and LocalDB refuse plan guides, so the plan guide is only created on other editions.
-    private const string Script = """
+    internal const string Script = """
         CREATE SCHEMA app;
         GO
         CREATE TABLE dbo.Customer (

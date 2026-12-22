@@ -69,12 +69,42 @@ public class CoverageProbeTests
     [InlineData("Synonyms")]
     [InlineData("Sequences")]
     [InlineData("DDL triggers")]
+    [InlineData("User-defined alias types")]
     [InlineData("User-defined table types")]
+    [InlineData("Partition functions")]
+    [InlineData("Partition schemes")]
+    [InlineData("XML indexes")]
+    [InlineData("Spatial indexes")]
+    [InlineData("User-created statistics")]
+    [InlineData("Full-text catalogs")]
+    [InlineData("Full-text stoplists")]
     [InlineData("Full-text indexes")]
-    public void Classes_not_extracted_yet_are_marked_as_gaps(string item)
+    [InlineData("Object and schema permissions (GRANT and DENY)")]
+    [InlineData("Database level permissions")]
+    [InlineData("User-defined roles")]
+    [InlineData("Role memberships")]
+    [InlineData("Database users")]
+    [InlineData("Extended properties (database, object, column, schema)")]
+    [InlineData("Extended properties (parameter, principal, index)")]
+    [InlineData("XML schema collections")]
+    [InlineData("Plan guides")]
+    [InlineData("Database scoped configurations")]
+    [InlineData("CREATE RULE and CREATE DEFAULT objects")]
+    public void Classes_added_by_broad_coverage_are_marked_covered(string item)
     {
-        // Flipped to covered when catalog coverage is extended (WBS-4.3).
-        Assert.False(CoverageProbe.Probes.Single(p => p.Item == item).Covered);
+        Assert.True(CoverageProbe.Probes.Single(p => p.Item == item).Covered, item);
+    }
+
+    [Theory]
+    [InlineData("CLR (assembly) types")]
+    [InlineData("Auto-created statistics (runtime artifacts, out of scope)")]
+    [InlineData("Extended properties (other classes)")]
+    [InlineData("Row-Level Security (security policies)")]
+    [InlineData("Service Broker (queues, services, contracts)")]
+    [InlineData("Assemblies")]
+    public void Classes_still_out_of_scope_are_marked_as_gaps(string item)
+    {
+        Assert.False(CoverageProbe.Probes.Single(p => p.Item == item).Covered, item);
     }
 
     [Fact]
