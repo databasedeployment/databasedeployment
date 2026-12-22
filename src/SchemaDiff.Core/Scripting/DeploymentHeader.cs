@@ -41,7 +41,7 @@ public static class DeploymentHeader
     {
         var sb = new StringBuilder(1024);
         sb.AppendLine("/*");
-        sb.AppendLine("   SchemaDiff deployment script");
+        sb.AppendLine($"   {options.Title.ReplaceLineEndings(" ").Replace("*/", "* /")}");
         sb.AppendLine($"   Source    : {result.Source.Server} / {result.Source.Database}");
         sb.AppendLine($"   Target    : {result.Target.Server} / {result.Target.Database}");
         if (options.GeneratedAt is not null) sb.AppendLine($"   Generated : {options.GeneratedAt}");
@@ -55,7 +55,7 @@ public static class DeploymentHeader
         List(sb, "Data loss steps in this script", script.DataLossSteps.Select(Step));
         List(sb, "Skipped", script.Skipped.Select(s => $"{s.Key}: {s.Reason}"));
         List(sb, "Not scripted, no generator for the object kind yet", script.OutOfScope.Select(k => k.ToString()));
-        List(sb, "Left out by the selection", script.Excluded.Select(k => k.ToString()));
+        if (options.ListExcluded) List(sb, "Left out by the selection", script.Excluded.Select(k => k.ToString()));
 
         sb.AppendLine("*/");
         return sb.ToString();

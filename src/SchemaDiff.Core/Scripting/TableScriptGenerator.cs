@@ -211,7 +211,10 @@ public static class TableScriptGenerator
                 continue;
             }
 
-            var defaultClause = column.DefaultDefinition is not null ? $" DEFAULT {column.DefaultDefinition}" : string.Empty;
+            // A user chosen default name is kept, a system generated one is left to the target.
+            var defaultName = column.DefaultName is not null && !column.DefaultIsSystemNamed
+                ? $" CONSTRAINT {Id(column.DefaultName)}" : string.Empty;
+            var defaultClause = column.DefaultDefinition is not null ? $"{defaultName} DEFAULT {column.DefaultDefinition}" : string.Empty;
             var sql = $"ALTER TABLE {qualified} ADD {Id(column.Name)} {RenderType(column)}" +
                       $"{AddColumnAttributes(column)} {Nullability(column)}{defaultClause};";
 
