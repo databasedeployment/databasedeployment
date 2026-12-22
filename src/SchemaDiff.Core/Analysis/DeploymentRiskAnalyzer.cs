@@ -68,7 +68,7 @@ public static class DeploymentRiskAnalyzer
                     risks.Add(new TableRisk(diff.Key, DeploymentRisk.DataLoss, rows,
                     [
                         new RiskFinding(WholeTable, DeploymentRisk.DataLoss,
-                            rows is > 0 ? Invariant($"Table is dropped, its {rows:N0} rows are lost") : "Table is dropped"),
+                            rows is > 0 ? Invariant($"Table is dropped, its {rows:N0} {(rows == 1 ? "row is" : "rows are")} lost") : "Table is dropped"),
                     ]));
                     break;
                 }
@@ -151,7 +151,7 @@ public static class DeploymentRiskAnalyzer
             yield return new TableRisk(diff.Key, DeploymentRisk.BlockedIfNotEmpty, contained,
             [
                 new RiskFinding("(schema)", DeploymentRisk.BlockedIfNotEmpty,
-                    $"DROP SCHEMA [{diff.Key.Name}] needs an empty schema. It holds {contained} objects, the " +
+                    $"DROP SCHEMA [{diff.Key.Name}] needs an empty schema. It holds {contained} {(contained == 1 ? "object" : "objects")}, the " +
                     "deployment stops here unless all of them are dropped before it",
                     Conditional: true),
             ]);

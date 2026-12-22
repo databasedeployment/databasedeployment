@@ -20,6 +20,14 @@ public sealed record TableScriptOptions
     /// </summary>
     public bool ValidateNewConstraints { get; init; } = true;
 
+    /// <summary>
+    /// Asked for every step that can lose data or fail on a table with rows: DROP TABLE, DROP COLUMN,
+    /// ALTER COLUMN and a NOT NULL column without a default. A step it answers true for is left
+    /// out of the script and listed in <see cref="TableScriptResult.HeldBack"/>. Safe mode uses it
+    /// to hold back what the risk analysis rates as data loss. Null writes every step.
+    /// </summary>
+    public Func<GatedAction, bool>? HoldBack { get; init; }
+
     public static readonly TableScriptOptions Default = new();
 }
 
@@ -39,6 +47,9 @@ public sealed record TableScriptResult(
     bool HadDependencyCycle)
 {
     public bool IsEmpty => Included.Count == 0;
+
+    /// <summary>Steps left out because <see cref="TableScriptOptions.HoldBack"/> asked for it.</summary>
+    public IReadOnlyList<GatedAction> HeldBack { get; init; } = [];
 }
 
 /// <summary>
@@ -70,6 +81,7 @@ public static class TableScriptGenerator
         var included = new List<ObjectKey>();
         var skipped = new List<SkippedObject>();
         var gated = new List<GatedAction>();
+        var heldBack = new List<GatedAction>();
 
         var creates = new List<ObjectKey>();
         var drops = new List<ObjectKey>();
@@ -106,21 +118,21 @@ public static class TableScriptGenerator
 
         foreach (var diff in changes.OrderBy(d => d.Key.Schema, StringComparer.OrdinalIgnoreCase)
                                     .ThenBy(d => d.Key.Name, StringComparer.OrdinalIgnoreCase))
-            EmitAlter(sb, diff, result, options, included, skipped, gated, fkDrops, fkAdds);
+            EmitAlter(sb, diff, result, options, included, skipped, gated, heldBack, fkDrops, fkAdds);
 
         // Removed tables exist on the target, so the target's reference graph decides the order.
         var orderedDrops = DependencyOrder.Order(drops, result.Target.References, comparer, out var dropCycle);
         orderedDrops.Reverse();
         hadCycle |= dropCycle;
         foreach (var key in orderedDrops)
-            EmitDrop(sb, key, result, options, included, skipped, gated);
+            EmitDrop(sb, key, result, options, included, skipped, gated, heldBack);
 
         var script = new StringBuilder(sb.Length + 1024);
         AppendBatch(script, fkDrops);   // first, so no foreign key blocks a column or index change
         script.Append(sb);
         AppendBatch(script, fkAdds);    // last, when every referenced table and key exists
 
-        return new TableScriptResult(script.ToString(), included, skipped, gated, hadCycle);
+        return new TableScriptResult(script.ToString(), included, skipped, gated, hadCycle) { HeldBack = heldBack };
     }
 
     private static void AppendBatch(StringBuilder sb, List<string> statements)
@@ -158,7 +170,7 @@ public static class TableScriptGenerator
 
     private static void EmitAlter(
         StringBuilder sb, ObjectDiff diff, CompareResult result, TableScriptOptions options,
-        List<ObjectKey> included, List<SkippedObject> skipped, List<GatedAction> gated,
+        List<ObjectKey> included, List<SkippedObject> skipped, List<GatedAction> gated, List<GatedAction> heldBack,
         List<string> fkDrops, List<string> fkAdds)
     {
         var key = diff.Key;
@@ -202,12 +214,18 @@ public static class TableScriptGenerator
             var defaultClause = column.DefaultDefinition is not null ? $" DEFAULT {column.DefaultDefinition}" : string.Empty;
             var sql = $"ALTER TABLE {qualified} ADD {Id(column.Name)} {RenderType(column)}" +
                       $"{AddColumnAttributes(column)} {Nullability(column)}{defaultClause};";
-            adds.Add(sql);
 
             // A NOT NULL column without a default cannot be added to a table that has rows.
-            if (!column.IsNullable && column.DefaultDefinition is null && !column.IsIdentity && rows is > 0)
-                gated.Add(new GatedAction(key, column.Name,
-                    $"NOT NULL column without a default is added to a table with {rows} rows, it needs a backfill first", sql));
+            if (!column.IsNullable && column.DefaultDefinition is null && !column.IsIdentity)
+            {
+                var action = new GatedAction(key, column.Name, rows is > 0
+                    ? $"NOT NULL column without a default is added to a table with {rows} rows, it needs a backfill first"
+                    : "NOT NULL column without a default is added, it fails when the table has rows", sql);
+                if (Held(options, action, heldBack)) continue;
+                if (rows is > 0) gated.Add(action);
+            }
+
+            adds.Add(sql);
         }
 
         // DROP: on the target, not in the source. The data in the column is lost.
@@ -216,8 +234,14 @@ public static class TableScriptGenerator
             if (sourceByName.ContainsKey(column.Name)) continue;
 
             var sql = $"ALTER TABLE {qualified} DROP COLUMN {Id(column.Name)};";
+            var action = new GatedAction(key, column.Name, $"Column is dropped ({column.TypeDisplay}), its data is lost", sql);
+            gated.Add(action);
+            if (Held(options, action, heldBack)) continue;
+
+            // A default constraint on the column blocks DROP COLUMN (Msg 5074), so it goes first.
+            if (column.DefaultDefinition is not null && column.DefaultName is not null)
+                dropColumns.Add($"ALTER TABLE {qualified} DROP CONSTRAINT {Id(column.DefaultName)};");
             dropColumns.Add(sql);
-            gated.Add(new GatedAction(key, column.Name, $"Column is dropped ({column.TypeDisplay}), its data is lost", sql));
         }
 
         // ALTER: on both sides but different.
@@ -238,21 +262,21 @@ public static class TableScriptGenerator
             // because leaving it out does not guarantee the column stays sparse.
             var sparse = column.IsSparse ? " SPARSE" : string.Empty;
             var sql = $"ALTER TABLE {qualified} ALTER COLUMN {Id(column.Name)} {RenderType(column)} {Nullability(column)}{sparse};";
+
+            var risk = ClassifyAlter(column, current, rows);
+            var action = new GatedAction(key, column.Name, risk switch
+            {
+                AlterRisk.BlockedIfNotEmpty =>
+                    $"{current.TypeDisplay} {Nullability(current)} to {column.TypeDisplay} {Nullability(column)} " +
+                    $"can fail on a table with {rows} rows",
+                AlterRisk.DataLoss => $"{current.TypeDisplay} to {column.TypeDisplay} narrows the column, data can be truncated",
+                _ => $"{current.TypeDisplay} {Nullability(current)} to {column.TypeDisplay} {Nullability(column)}",
+            }, sql);
+            if (risk != AlterRisk.Safe) gated.Add(action);
+            if (Held(options, action, heldBack)) continue;
+
             alters.Add(sql);
             retyped.Add(column.Name);
-
-            switch (ClassifyAlter(column, current, rows))
-            {
-                case AlterRisk.BlockedIfNotEmpty:
-                    gated.Add(new GatedAction(key, column.Name,
-                        $"{current.TypeDisplay} {Nullability(current)} to {column.TypeDisplay} {Nullability(column)} " +
-                        $"can fail on a table with {rows} rows", sql));
-                    break;
-                case AlterRisk.DataLoss:
-                    gated.Add(new GatedAction(key, column.Name,
-                        $"{current.TypeDisplay} to {column.TypeDisplay} narrows the column, data can be truncated", sql));
-                    break;
-            }
         }
 
         AppendColumnAttributeDiff(qualified, source.Columns, targetByName, retyped, alters, localSkips);
@@ -288,6 +312,9 @@ public static class TableScriptGenerator
 
         if (ordered.Count == 0)
         {
+            // Everything this table needed was held back. The steps are listed there, not as skipped.
+            if (heldBack.Any(a => a.Table == key)) return;
+
             if (localSkips.Count == 0)
             {
                 skipped.Add(IsColumnOrderOnly(source.Columns, target.Columns)
@@ -802,7 +829,7 @@ public static class TableScriptGenerator
 
     private static void EmitDrop(
         StringBuilder sb, ObjectKey key, CompareResult result, TableScriptOptions options,
-        List<ObjectKey> included, List<SkippedObject> skipped, List<GatedAction> gated)
+        List<ObjectKey> included, List<SkippedObject> skipped, List<GatedAction> gated, List<GatedAction> heldBack)
     {
         if (!options.IncludeDrops)
         {
@@ -814,8 +841,10 @@ public static class TableScriptGenerator
         var qualified = Qualified(key);
         var sql = $"DROP TABLE {qualified};";
 
-        gated.Add(new GatedAction(key, "(table)",
-            rows is > 0 ? $"Table is dropped, {rows} rows are lost" : "Table is dropped", sql));
+        var action = new GatedAction(key, "(table)",
+            rows is > 0 ? $"Table is dropped, {rows} {(rows == 1 ? "row is" : "rows are")} lost" : "Table is dropped", sql);
+        gated.Add(action);
+        if (Held(options, action, heldBack)) return;
 
         sb.AppendLine($"IF OBJECT_ID(N'{Literal(qualified)}', N'U') IS NOT NULL");
         sb.AppendLine($"    {sql}");
@@ -825,6 +854,14 @@ public static class TableScriptGenerator
     }
 
     // Helpers
+
+    /// <summary>True when the step is held back. It is then recorded in <paramref name="heldBack"/> and not written.</summary>
+    private static bool Held(TableScriptOptions options, GatedAction action, List<GatedAction> heldBack)
+    {
+        if (options.HoldBack?.Invoke(action) != true) return false;
+        heldBack.Add(action);
+        return true;
+    }
 
     /// <summary>Name part for the first argument of sp_rename. It sits inside brackets and inside
     /// an N'...' literal, so both closing brackets and quotes are escaped.</summary>
