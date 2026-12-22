@@ -41,7 +41,7 @@ public static class DeploymentHeader
     {
         var sb = new StringBuilder(1024);
         sb.AppendLine("/*");
-        sb.AppendLine("   SchemaDiff deployment script");
+        sb.AppendLine($"   {options.Title.ReplaceLineEndings(" ").Replace("*/", "* /")}");
         sb.AppendLine($"   Source    : {result.Source.Server} / {result.Source.Database}");
         sb.AppendLine($"   Target    : {result.Target.Server} / {result.Target.Database}");
         if (options.GeneratedAt is not null) sb.AppendLine($"   Generated : {options.GeneratedAt}");

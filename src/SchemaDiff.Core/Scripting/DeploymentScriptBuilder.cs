@@ -47,6 +47,9 @@ public sealed record DeploymentOptions
     /// <summary>Write <c>USE [target]</c> at the top, so the script cannot run against the wrong database.</summary>
     public bool UseTargetDatabase { get; init; } = true;
 
+    /// <summary>First line of the header, so a rollback or a reverse section says what it is.</summary>
+    public string Title { get; init; } = "SchemaDiff deployment script";
+
     public static readonly DeploymentOptions Default = new();
 }
 
