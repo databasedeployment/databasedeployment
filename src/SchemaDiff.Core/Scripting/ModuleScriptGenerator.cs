@@ -128,12 +128,13 @@ public static class ModuleScriptGenerator
         // created after the modules they reference.
         var orderedCreates = DependencyOrder.Order(creates, result.Source.References, comparer, out var hadCycle);
         foreach (var key in orderedCreates)
-            EmitModule(body, key, result, isCreate: true, included, skipped);
+            EmitModule(body, key, result, options, isCreate: true, stateOnly: false, included, skipped);
 
         var alterKeys = DependencyOrder.Order(alters.Select(d => d.Key).ToList(), result.Source.References, comparer, out var alterCycle);
         hadCycle |= alterCycle;
+        var alterByKey = alters.ToDictionary(d => d.Key, comparer);
         foreach (var key in alterKeys)
-            EmitModule(body, key, result, isCreate: false, included, skipped);
+            EmitModule(body, key, result, options, isCreate: false, IsStateOnlyChange(alterByKey[key], result), included, skipped);
 
         // DROP SCHEMA only works on an empty schema, so it runs after everything in it is gone.
         foreach (var schema in schemasToDrop.OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase))
@@ -166,16 +167,32 @@ public static class ModuleScriptGenerator
     }
 
     private static void EmitModule(
-        StringBuilder sb, ObjectKey key, CompareResult result,
-        bool isCreate, List<ObjectKey> included, List<SkippedObject> skipped)
+        StringBuilder sb, ObjectKey key, CompareResult result, ScriptOptions options,
+        bool isCreate, bool stateOnly, List<ObjectKey> included, List<SkippedObject> skipped)
     {
         var snapshot = result.Source.Objects[key];
+
+        if (stateOnly)
+        {
+            sb.AppendLine(TriggerState(key, snapshot));
+            sb.AppendLine("GO");
+            sb.AppendLine();
+            included.Add(key);
+            return;
+        }
 
         if (string.IsNullOrWhiteSpace(snapshot.DisplayScript))
         {
             skipped.Add(new SkippedObject(key,
                 "no definition text, the object is encrypted, VIEW DEFINITION is missing or the snapshot was " +
                 "taken without display scripts"));
+            return;
+        }
+
+        if (key.Kind == ObjectKind.Trigger && snapshot.Parent is { } parent && !ParentWillExist(parent, result, options))
+        {
+            skipped.Add(new SkippedObject(key,
+                $"its table {parent} does not exist on the target. Deploy the table first"));
             return;
         }
 
@@ -198,9 +215,47 @@ public static class ModuleScriptGenerator
         sb.AppendLine(definition);
         sb.AppendLine("GO");
 
+        // A new trigger starts enabled and ALTER TRIGGER keeps the state the target had, so the
+        // state of the source is written whenever the result would differ from it.
+        if (key.Kind == ObjectKind.Trigger && snapshot.Parent is not null
+            && (snapshot.IsDisabled == true || (!isCreate && snapshot.IsDisabled == false)))
+        {
+            sb.AppendLine(TriggerState(key, snapshot));
+            sb.AppendLine("GO");
+        }
+
         sb.AppendLine();
         included.Add(key);
     }
+
+    /// <summary>
+    /// A trigger whose text and parent are equal and whose only change is the enabled state. The
+    /// attributes part carries the state, so a change limited to that part with equal bodies and
+    /// different states needs ENABLE or DISABLE only, not an ALTER.
+    /// </summary>
+    private static bool IsStateOnlyChange(ObjectDiff diff, CompareResult result)
+    {
+        if (diff.Key.Kind != ObjectKind.Trigger) return false;
+        if (diff.ChangedParts is not ["attributes"]) return false;
+
+        var source = result.Source.Objects[diff.Key];
+        var target = result.Target.Objects[diff.Key];
+        return source.Parent is { } parent
+               && target.Parent is { } targetParent
+               && ObjectKeyComparer.CaseInsensitive.Equals(parent, targetParent)
+               && source.IsDisabled is not null
+               && source.IsDisabled != target.IsDisabled;
+    }
+
+    private static bool ParentWillExist(ObjectKey parent, CompareResult result, ScriptOptions options)
+    {
+        if (result.Target.Objects.ContainsKey(parent)) return true;
+        return options.TablesHandledElsewhere && result.Differences.Any(d =>
+            d.Kind == DiffKind.Added && ObjectKeyComparer.CaseInsensitive.Equals(d.Key, parent));
+    }
+
+    private static string TriggerState(ObjectKey key, ObjectSnapshot snapshot) =>
+        $"{(snapshot.IsDisabled == true ? "DISABLE" : "ENABLE")} TRIGGER {Qualified(key)} ON {Qualified(snapshot.Parent!.Value)};";
 
     private static string DropModule(ObjectKey key)
     {
