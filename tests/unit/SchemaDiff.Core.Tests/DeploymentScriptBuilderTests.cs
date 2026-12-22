@@ -298,15 +298,15 @@ public class DeploymentScriptBuilderTests
     [Fact]
     public void Kinds_without_a_section_are_out_of_scope_and_named_in_the_header()
     {
-        var sequence = new ObjectKey("dbo", "Numbers", ObjectKind.Sequence);
+        var unknown = new ObjectKey("dbo", "Mystery", ObjectKind.Unknown);
         var (source, target) = Mixed();
-        source.Objects[sequence] = Obj(sequence, 9);
+        source.Objects[unknown] = Obj(unknown, 9);
 
         var script = Build(source, target);
 
-        Assert.Equal([sequence], script.OutOfScope);
+        Assert.Equal([unknown], script.OutOfScope);
         Assert.Contains("Not scripted, no generator for the object kind yet (1):", script.Sql);
-        Assert.Contains("Sequence [dbo].[Numbers]", script.Sql);
+        Assert.Contains("Unknown [dbo].[Mystery]", script.Sql);
     }
 
     [Fact]

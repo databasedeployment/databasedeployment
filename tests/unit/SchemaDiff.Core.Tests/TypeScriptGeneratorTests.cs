@@ -173,10 +173,15 @@ public class TypeScriptGeneratorTests
     }
 
     [Fact]
-    public void Handled_kinds_are_alias_and_table_types()
+    public void Handled_kinds_are_types_and_the_objects_tables_build_on()
     {
         Assert.Equal(
-            new HashSet<ObjectKind> { ObjectKind.UserDefinedType, ObjectKind.TableType },
+            new HashSet<ObjectKind>
+            {
+                ObjectKind.UserDefinedType, ObjectKind.TableType, ObjectKind.XmlSchemaCollection,
+                ObjectKind.PartitionFunction, ObjectKind.PartitionScheme, ObjectKind.Sequence,
+                ObjectKind.Synonym, ObjectKind.LegacyRuleDefault,
+            },
             TypeScriptGenerator.HandledKinds);
     }
 }
