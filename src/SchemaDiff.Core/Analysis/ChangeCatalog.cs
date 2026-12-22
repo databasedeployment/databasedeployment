@@ -141,6 +141,20 @@ public static class ChangeCatalog
             children.Add(new ChildChange(action, "Properties", "System Versioning", "temporal",
                 $"{key.Schema}.{key.Name}", "SYSTEM_VERSIONING = ON"));
 
+        foreach (var (id, value) in ExtendedMap(snapshot.PartCanonical.GetValueOrDefault("extendedProperties")))
+        {
+            var (scope, name) = SplitPropertyId(id);
+            children.Add(new ChildChange(action, "Extended Properties", "Extended Property", name,
+                $"{key.Schema}.{key.Name} · {scope}", TrimValue(value)));
+        }
+
+        foreach (var (_, entry) in PermissionMap(snapshot.PartCanonical.GetValueOrDefault("permissions")))
+            children.Add(new ChildChange(action, "Permissions", "Permission", entry.Display,
+                $"{key.Schema}.{key.Name} · {entry.Scope}", null));
+
+        foreach (var member in MemberList(snapshot.PartCanonical.GetValueOrDefault("members")))
+            children.Add(new ChildChange(action, "Membership", "Member", member, $"{key.Name}\\{member}", null));
+
         return children;
     }
 
@@ -164,7 +178,7 @@ public static class ChangeCatalog
                     break;
 
                 case "indexes" or "statistics" or "xmlIndexes" or "spatialIndexes" or "fullText"
-                    or "checks" or "foreignKeys":
+                    or "checks" or "foreignKeys" or "scopedConfiguration":
                     children.AddRange(CompareLines(key, source, target, part, caseSensitiveNames));
                     break;
 
@@ -195,6 +209,28 @@ public static class ChangeCatalog
                 case "attributes":
                     children.Add(new ChildChange(ChangeAction.Change, "Properties", "State",
                         "enabled or disabled", qualified, null));
+                    break;
+
+                case "content":
+                    children.Add(new ChildChange(ChangeAction.Change, "Properties", "Schema Content",
+                        "XSD content", qualified, "content changed"));
+                    break;
+
+                case "extendedProperties":
+                    children.AddRange(CompareExtendedProperties(key, source, target));
+                    break;
+
+                case "permissions":
+                    children.AddRange(ComparePermissions(key, source, target));
+                    break;
+
+                case "members":
+                    children.AddRange(CompareMembers(key, source, target));
+                    break;
+
+                case "owner":
+                    children.Add(new ChildChange(ChangeAction.Change, "Properties", "Owner", "owner", key.Name,
+                        $"{OwnerOf(target)} → {OwnerOf(source)}"));
                     break;
 
                 case "name":
@@ -362,6 +398,130 @@ public static class ChangeCatalog
     }
 
     /// <summary>
+    /// Extended properties are matched by scope and name. SSDT shows them in an "Extended Properties"
+    /// folder under their host object.
+    /// </summary>
+    private static IEnumerable<ChildChange> CompareExtendedProperties(ObjectKey key, ObjectSnapshot source, ObjectSnapshot target)
+    {
+        var inSource = ExtendedMap(source.PartCanonical.GetValueOrDefault("extendedProperties"));
+        var inTarget = ExtendedMap(target.PartCanonical.GetValueOrDefault("extendedProperties"));
+
+        foreach (var (id, value) in inSource)
+        {
+            var (scope, name) = SplitPropertyId(id);
+            var qualified = $"{key.Schema}.{key.Name} · {scope}";
+
+            if (!inTarget.TryGetValue(id, out var existing))
+                yield return new ChildChange(ChangeAction.Add, "Extended Properties", "Extended Property",
+                    name, qualified, TrimValue(value));
+            else if (!string.Equals(existing, value, StringComparison.Ordinal))
+                yield return new ChildChange(ChangeAction.Change, "Extended Properties", "Extended Property",
+                    name, qualified, $"{TrimValue(existing)} → {TrimValue(value)}");
+        }
+
+        foreach (var (id, value) in inTarget)
+        {
+            if (inSource.ContainsKey(id)) continue;
+            var (scope, name) = SplitPropertyId(id);
+            yield return new ChildChange(ChangeAction.Delete, "Extended Properties", "Extended Property",
+                name, $"{key.Schema}.{key.Name} · {scope}", TrimValue(value));
+        }
+    }
+
+    /// <summary>Indexes "ep|scope|name=value" lines as "scope|name" to the value.</summary>
+    private static Dictionary<string, string> ExtendedMap(string? canonical)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(canonical)) return map;
+
+        foreach (var line in canonical.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = line.Split('|', 3);
+            if (fields.Length < 3) continue;
+            var equals = fields[2].IndexOf('=');
+            var name = equals >= 0 ? fields[2][..equals] : fields[2];
+            var value = equals >= 0 ? fields[2][(equals + 1)..] : string.Empty;
+            map[$"{fields[1]}|{name}"] = value;
+        }
+        return map;
+    }
+
+    private static (string Scope, string Name) SplitPropertyId(string id)
+    {
+        var bar = id.IndexOf('|');
+        return bar >= 0 ? (id[..bar], id[(bar + 1)..]) : (string.Empty, id);
+    }
+
+    private static string TrimValue(string value) => value.Length > 80 ? value[..77] + "..." : value;
+
+    /// <summary>
+    /// A permission either exists or not, there is no "changed" permission. Differences are reported
+    /// as Add or Delete in a "Permissions" folder under the host object, like SSDT does.
+    /// </summary>
+    private static IEnumerable<ChildChange> ComparePermissions(ObjectKey key, ObjectSnapshot source, ObjectSnapshot target)
+    {
+        var inSource = PermissionMap(source.PartCanonical.GetValueOrDefault("permissions"));
+        var inTarget = PermissionMap(target.PartCanonical.GetValueOrDefault("permissions"));
+        var host = key.Kind == ObjectKind.Schema ? key.Name : $"{key.Schema}.{key.Name}";
+
+        foreach (var (id, entry) in inSource)
+            if (!inTarget.ContainsKey(id))
+                yield return new ChildChange(ChangeAction.Add, "Permissions", "Permission",
+                    entry.Display, $"{host} · {entry.Scope}", null);
+
+        foreach (var (id, entry) in inTarget)
+            if (!inSource.ContainsKey(id))
+                yield return new ChildChange(ChangeAction.Delete, "Permissions", "Permission",
+                    entry.Display, $"{host} · {entry.Scope}", null);
+    }
+
+    /// <summary>Indexes "perm|scope|statement" lines by "scope|statement".</summary>
+    private static Dictionary<string, (string Scope, string Display)> PermissionMap(string? canonical)
+    {
+        var map = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(canonical)) return map;
+
+        foreach (var line in canonical.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = line.Split('|', 3);
+            if (fields.Length < 3) continue;
+            var scope = fields[1];
+            // A column permission names its column, for an object or schema the statement is enough.
+            var display = scope.StartsWith("col:", StringComparison.Ordinal) ? $"{fields[2]} ({scope})" : fields[2];
+            map[$"{scope}|{fields[2]}"] = (scope, display);
+        }
+        return map;
+    }
+
+    private static IEnumerable<ChildChange> CompareMembers(ObjectKey key, ObjectSnapshot source, ObjectSnapshot target)
+    {
+        var inSource = new HashSet<string>(MemberList(source.PartCanonical.GetValueOrDefault("members")), StringComparer.OrdinalIgnoreCase);
+        var inTarget = new HashSet<string>(MemberList(target.PartCanonical.GetValueOrDefault("members")), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var member in inSource.Where(m => !inTarget.Contains(m)).Order(StringComparer.OrdinalIgnoreCase))
+            yield return new ChildChange(ChangeAction.Add, "Membership", "Member", member, $"{key.Name}\\{member}", null);
+
+        foreach (var member in inTarget.Where(m => !inSource.Contains(m)).Order(StringComparer.OrdinalIgnoreCase))
+            yield return new ChildChange(ChangeAction.Delete, "Membership", "Member", member, $"{key.Name}\\{member}", null);
+    }
+
+    private static IEnumerable<string> MemberList(string? canonical)
+    {
+        if (string.IsNullOrEmpty(canonical)) yield break;
+        foreach (var line in canonical.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = line.Split('|', 2);
+            if (fields.Length == 2) yield return fields[1];
+        }
+    }
+
+    private static string OwnerOf(ObjectSnapshot snapshot)
+    {
+        var owner = snapshot.PartCanonical.GetValueOrDefault("owner");
+        return owner is null ? "-" : owner.Split('|', 2) is [_, var name] ? name : owner;
+    }
+
+    /// <summary>
     /// Folder and item type of a line. The pk and uq flags of an index line decide between
     /// "Primary Key", "Unique Constraints" and "Indexes", the same folders SSDT shows.
     /// </summary>
@@ -369,6 +529,7 @@ public static class ChangeCatalog
     {
         "checks" => ("Check Constraints", "Check Constraint"),
         "statistics" => ("Statistics", "Statistics"),
+        "scopedConfiguration" => ("Database Settings", "Scoped Configuration"),
         "fullText" => ("Full-Text", "Full-Text Index"),
         "xmlIndexes" => ("XML Indexes", "XML Index"),
         "spatialIndexes" => ("Spatial Indexes", "Spatial Index"),
