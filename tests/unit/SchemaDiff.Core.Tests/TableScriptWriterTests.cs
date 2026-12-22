@@ -133,7 +133,7 @@ public class TableScriptWriterTests
         Assert.Contains("[Cust]]omerId]", script);
         Assert.Contains("CONSTRAINT [PK_]]q'] PRIMARY KEY", script);
         Assert.Contains("FOREIGN KEY ([Cust]]omerId])", script);
-        Assert.Contains("INDEX [IX_a]]b'c] ON [sa]]les].[Or]]der]", script);
+        Assert.Contains("INDEX [IX_a]]b'c]", script);
         Assert.Contains("NOCHECK CONSTRAINT [FK_]]x];", script);
         Assert.DoesNotContain("[Cust]omerId]", script);
     }

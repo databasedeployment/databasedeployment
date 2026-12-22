@@ -60,7 +60,7 @@ internal static class TableScriptWriter
         // SYSTEM_VERSIONING after the closing parenthesis. Generated always columns are only valid this way.
         var temporal = sources.TemporalBy.GetValueOrDefault(objectId);
         if (temporal is { StartColumn: { } start, EndColumn: { } end })
-            body.Add($"    PERIOD FOR SYSTEM_TIME ([{start}], [{end}])");
+            body.Add($"    PERIOD FOR SYSTEM_TIME ({SqlName.Id(start)}, {SqlName.Id(end)})");
 
         for (var i = 0; i < body.Count; i++)
             sb.Append(body[i]).AppendLine(i < body.Count - 1 ? "," : string.Empty);
@@ -98,7 +98,7 @@ internal static class TableScriptWriter
             || temporal.HistoryName.StartsWith("MSSQL_TemporalHistoryFor_", StringComparison.OrdinalIgnoreCase);
         var history = auto
             ? string.Empty
-            : $" (HISTORY_TABLE = [{temporal.HistorySchema}].[{temporal.HistoryName}])";
+            : $" (HISTORY_TABLE = {SqlName.Qualified(temporal.HistorySchema ?? string.Empty, temporal.HistoryName!)})";
         return $" WITH (SYSTEM_VERSIONING = ON{history})";
     }
 
@@ -107,7 +107,7 @@ internal static class TableScriptWriter
     private static string WriteColumn(
         ColumnRow column, int nameWidth, int typeWidth, TableScriptSources sources, SnapshotOptions options)
     {
-        var name = $"[{column.Name}]".PadRight(nameWidth);
+        var name = SqlName.Id(column.Name).PadRight(nameWidth);
 
         if (column.IsComputed)
         {
@@ -147,7 +147,7 @@ internal static class TableScriptWriter
         if (column.DefaultDefinition is not null)
         {
             var named = !(options.IgnoreSystemNamedConstraints && column.DefaultIsSystemNamed == true);
-            if (named && column.DefaultName is not null) sb.Append(" CONSTRAINT [").Append(column.DefaultName).Append(']');
+            if (named && column.DefaultName is not null) sb.Append(" CONSTRAINT ").Append(SqlName.Id(column.DefaultName));
             sb.Append(" DEFAULT ").Append(column.DefaultDefinition);
         }
 
@@ -222,9 +222,9 @@ internal static class TableScriptWriter
             var columns = sources.FkColumnsBy.GetValueOrDefault(foreignKey.ObjectId) ?? [];
 
             var parentColumns = string.Join(", ", columns.OrderBy(c => c.ConstraintColumnId)
-                .Select(c => $"[{ColumnName(sources, c.ParentObjectId, c.ParentColumnId)}]"));
+                .Select(c => SqlName.Id(ColumnName(sources, c.ParentObjectId, c.ParentColumnId))));
             var referencedColumns = string.Join(", ", columns.OrderBy(c => c.ConstraintColumnId)
-                .Select(c => $"[{ColumnName(sources, c.ReferencedObjectId, c.ReferencedColumnId)}]"));
+                .Select(c => SqlName.Id(ColumnName(sources, c.ReferencedObjectId, c.ReferencedColumnId))));
 
             var referenced = sources.KeyById.TryGetValue(foreignKey.ReferencedObjectId, out var refKey)
                 ? Quote(refKey.Schema, refKey.Name)
@@ -244,7 +244,7 @@ internal static class TableScriptWriter
     private static string NameConstraint(string? name, bool isSystemNamed, SnapshotOptions options) =>
         name is null || (options.IgnoreSystemNamedConstraints && isSystemNamed)
             ? string.Empty
-            : $"CONSTRAINT [{name}] ";
+            : $"CONSTRAINT {SqlName.Id(name)} ";
 
     private static string ReferentialAction(byte action) => action switch
     {
@@ -273,7 +273,7 @@ internal static class TableScriptWriter
             sb.Append("GO").AppendLine();
             sb.Append("CREATE ");
             if (index.IsUnique && !columnstore) sb.Append("UNIQUE ");
-            sb.Append(index.TypeDesc).Append(" INDEX [").Append(index.Name).AppendLine("]");
+            sb.Append(index.TypeDesc).Append(" INDEX ").AppendLine(SqlName.Id(index.Name ?? string.Empty));
             sb.Append("    ON ").Append(Quote(key.Schema, key.Name));
             if (!clusteredColumnstore)
                 sb.Append('(').Append(KeyColumns(objectId, index.IndexId, sources)).Append(')');
@@ -335,7 +335,7 @@ internal static class TableScriptWriter
 
         names.Sort(StringComparer.Ordinal);
         return names.Select(n =>
-            $"GO{Environment.NewLine}ALTER TABLE {qualified} NOCHECK CONSTRAINT [{n}];");
+            $"GO{Environment.NewLine}ALTER TABLE {qualified} NOCHECK CONSTRAINT {SqlName.Id(n)};");
     }
 
     private static string KeyColumns(int objectId, int indexId, TableScriptSources sources)
@@ -343,11 +343,11 @@ internal static class TableScriptWriter
         var columns = sources.IndexColumnsBy.GetValueOrDefault(Pair(objectId, indexId)) ?? [];
 
         var keys = columns.Where(c => !c.IsIncluded && c.KeyOrdinal > 0).OrderBy(c => c.KeyOrdinal)
-            .Select(c => $"[{ColumnName(sources, objectId, c.ColumnId)}] {(c.IsDescending ? "DESC" : "ASC")}");
+            .Select(c => $"{SqlName.Id(ColumnName(sources, objectId, c.ColumnId))} {(c.IsDescending ? "DESC" : "ASC")}");
 
         // In columnstore indexes the columns have key_ordinal 0 and are not included.
         var unordered = columns.Where(c => !c.IsIncluded && c.KeyOrdinal == 0)
-            .Select(c => $"[{ColumnName(sources, objectId, c.ColumnId)}]")
+            .Select(c => SqlName.Id(ColumnName(sources, objectId, c.ColumnId)))
             .Order(StringComparer.Ordinal);
 
         return string.Join(", ", keys.Concat(unordered));
@@ -356,7 +356,7 @@ internal static class TableScriptWriter
     private static string IncludedColumns(int objectId, int indexId, TableScriptSources sources) =>
         string.Join(", ", (sources.IndexColumnsBy.GetValueOrDefault(Pair(objectId, indexId)) ?? [])
             .Where(c => c.IsIncluded)
-            .Select(c => $"[{ColumnName(sources, objectId, c.ColumnId)}]")
+            .Select(c => SqlName.Id(ColumnName(sources, objectId, c.ColumnId)))
             .Order(StringComparer.Ordinal));
 
     // Helpers
@@ -364,7 +364,7 @@ internal static class TableScriptWriter
     private static string ColumnName(TableScriptSources sources, int objectId, int columnId) =>
         sources.ColumnNames.GetValueOrDefault(Pair(objectId, columnId), $"#{columnId}");
 
-    private static string Quote(string schema, string name) => $"[{schema}].[{name}]";
+    private static string Quote(string schema, string name) => SqlName.Qualified(schema, name);
 
     private static long Pair(int high, int low) => ((long)high << 32) | (uint)low;
 }

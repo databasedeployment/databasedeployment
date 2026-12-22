@@ -6,8 +6,8 @@ using static SchemaDiff.Core.Scripting.SqlName;
 namespace SchemaDiff.Core.Scripting;
 
 /// <summary>
-/// Produces the deployment script for modules (views, procedures, functions and DML triggers) and
-/// for the schemas they need. A new module is created from its source definition, a changed one is
+/// Produces the deployment script for modules (views, procedures, functions, DML triggers and
+/// database level DDL triggers) and for the schemas they need. A new module is created from its source definition, a changed one is
 /// altered so its permissions and object id stay, and a removed one is dropped behind an existence
 /// check. Modules hold no data, so nothing in this section can lose data.
 ///
@@ -31,6 +31,7 @@ public static class ModuleScriptGenerator
         ObjectKind.InlineTableFunction,
         ObjectKind.TableFunction,
         ObjectKind.Trigger,
+        ObjectKind.DdlTrigger,
     };
 
     public static ScriptResult Generate(CompareResult result, ScriptOptions? options = null)
@@ -52,6 +53,9 @@ public static class ModuleScriptGenerator
         {
             // Only the new schemas are wanted, the rest belongs to a later pass.
             if (options.SchemasOnly && !(diff.Key.Kind == ObjectKind.Schema && diff.Kind == DiffKind.Added)) continue;
+
+            // Extended properties and permissions have their own sections.
+            if (ScriptParts.OnlyShared(diff)) continue;
 
             if (diff.Key.Kind == ObjectKind.Schema)
             {
@@ -217,7 +221,7 @@ public static class ModuleScriptGenerator
 
         // A new trigger starts enabled and ALTER TRIGGER keeps the state the target had, so the
         // state of the source is written whenever the result would differ from it.
-        if (key.Kind == ObjectKind.Trigger && snapshot.Parent is not null
+        if ((key.Kind == ObjectKind.DdlTrigger || (key.Kind == ObjectKind.Trigger && snapshot.Parent is not null))
             && (snapshot.IsDisabled == true || (!isCreate && snapshot.IsDisabled == false)))
         {
             sb.AppendLine(TriggerState(key, snapshot));
@@ -235,11 +239,15 @@ public static class ModuleScriptGenerator
     /// </summary>
     private static bool IsStateOnlyChange(ObjectDiff diff, CompareResult result)
     {
-        if (diff.Key.Kind != ObjectKind.Trigger) return false;
-        if (diff.ChangedParts is not ["attributes"]) return false;
+        if (diff.Key.Kind is not (ObjectKind.Trigger or ObjectKind.DdlTrigger)) return false;
+        if (!diff.ChangedParts.Contains("attributes")
+            || diff.ChangedParts.Any(p => p != "attributes" && !ScriptParts.Shared.Contains(p))) return false;
 
         var source = result.Source.Objects[diff.Key];
         var target = result.Target.Objects[diff.Key];
+        if (diff.Key.Kind == ObjectKind.DdlTrigger)
+            return source.IsDisabled is not null && source.IsDisabled != target.IsDisabled;
+
         return source.Parent is { } parent
                && target.Parent is { } targetParent
                && ObjectKeyComparer.CaseInsensitive.Equals(parent, targetParent)
@@ -255,10 +263,17 @@ public static class ModuleScriptGenerator
     }
 
     private static string TriggerState(ObjectKey key, ObjectSnapshot snapshot) =>
-        $"{(snapshot.IsDisabled == true ? "DISABLE" : "ENABLE")} TRIGGER {Qualified(key)} ON {Qualified(snapshot.Parent!.Value)};";
+        $"{(snapshot.IsDisabled == true ? "DISABLE" : "ENABLE")} TRIGGER " + (key.Kind == ObjectKind.DdlTrigger
+            ? $"{Id(key.Name)} ON DATABASE;"
+            : $"{Qualified(key)} ON {Qualified(snapshot.Parent!.Value)};");
 
     private static string DropModule(ObjectKey key)
     {
+        // A DDL trigger has no schema and lives in sys.triggers with parent_class 0, not in sys.objects.
+        if (key.Kind == ObjectKind.DdlTrigger)
+            return $"IF EXISTS (SELECT 1 FROM sys.triggers WHERE parent_class = 0 AND name = N'{Literal(key.Name)}'){Environment.NewLine}" +
+                   $"    DROP TRIGGER {Id(key.Name)} ON DATABASE;";
+
         var name = Qualified(key);
         return $"IF OBJECT_ID(N'{Literal(name)}', N'{TypeCode(key.Kind)}') IS NOT NULL{Environment.NewLine}" +
                $"    DROP {DropKeyword(key.Kind)} {name};";
