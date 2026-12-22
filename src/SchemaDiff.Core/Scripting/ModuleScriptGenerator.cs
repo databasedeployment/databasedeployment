@@ -1,0 +1,281 @@
+using System.Text;
+using Microsoft.SqlServer.TransactSql.ScriptDom;
+using SchemaDiff.Core.Model;
+using static SchemaDiff.Core.Scripting.SqlName;
+
+namespace SchemaDiff.Core.Scripting;
+
+/// <summary>
+/// Produces the deployment script for modules (views, procedures, functions and DML triggers) and
+/// for the schemas they need. A new module is created from its source definition, a changed one is
+/// altered so its permissions and object id stay, and a removed one is dropped behind an existence
+/// check. Modules hold no data, so nothing in this section can lose data.
+///
+/// Every module runs in its own batch, preceded by the SET ANSI_NULLS and SET QUOTED_IDENTIFIER
+/// values it was created with. CREATE and ALTER of a module must be the first statement of a batch
+/// and the two settings are stored with the module, so a different session setting would change
+/// its behavior.
+///
+/// Order: new schemas, module drops (dependents first), new modules (referenced objects first),
+/// changed modules, removed schemas. Everything else is listed as out of scope unless another
+/// section handles it, so nothing disappears silently.
+/// </summary>
+public static class ModuleScriptGenerator
+{
+    /// <summary>Module kinds this generator writes. Schemas are handled here as well.</summary>
+    public static readonly IReadOnlySet<ObjectKind> HandledKinds = new HashSet<ObjectKind>
+    {
+        ObjectKind.View,
+        ObjectKind.Procedure,
+        ObjectKind.ScalarFunction,
+        ObjectKind.InlineTableFunction,
+        ObjectKind.TableFunction,
+        ObjectKind.Trigger,
+    };
+
+    public static ScriptResult Generate(CompareResult result, ScriptOptions? options = null)
+    {
+        options ??= ScriptOptions.Default;
+        var comparer = ObjectKeyComparer.CaseInsensitive;
+
+        var included = new List<ObjectKey>();
+        var outOfScope = new List<ObjectKey>();
+        var skipped = new List<SkippedObject>();
+
+        var schemasToAdd = new List<ObjectKey>();
+        var schemasToDrop = new List<ObjectKey>();
+        var drops = new List<ObjectKey>();
+        var creates = new List<ObjectKey>();
+        var alters = new List<ObjectDiff>();
+
+        foreach (var diff in result.Differences)
+        {
+            // Only the new schemas are wanted, the rest belongs to a later pass.
+            if (options.SchemasOnly && !(diff.Key.Kind == ObjectKind.Schema && diff.Kind == DiffKind.Added)) continue;
+
+            if (diff.Key.Kind == ObjectKind.Schema)
+            {
+                switch (diff.Kind)
+                {
+                    case DiffKind.Added when options.CreateMissingSchemas:
+                        schemasToAdd.Add(diff.Key);
+                        break;
+                    case DiffKind.Added:
+                        break;   // created by an earlier pass of the combined script
+                    case DiffKind.Removed when options.IncludeDrops:
+                        schemasToDrop.Add(diff.Key);
+                        break;
+                    default:
+                        outOfScope.Add(diff.Key);
+                        break;
+                }
+                continue;
+            }
+
+            if (!HandledKinds.Contains(diff.Key.Kind))
+            {
+                var handled = (diff.Key.Kind == ObjectKind.Table && options.TablesHandledElsewhere)
+                              || (options.HandledElsewhere?.Contains(diff.Key.Kind) ?? false);
+                if (!handled) outOfScope.Add(diff.Key);
+                continue;
+            }
+
+            switch (diff.Kind)
+            {
+                case DiffKind.Indeterminate:
+                    skipped.Add(new SkippedObject(diff.Key, "could not be compared because its definition is not readable"));
+                    break;
+                case DiffKind.Added:
+                    creates.Add(diff.Key);
+                    break;
+                case DiffKind.Removed when options.IncludeDrops:
+                    drops.Add(diff.Key);
+                    break;
+                case DiffKind.Removed:
+                    outOfScope.Add(diff.Key);
+                    break;
+                case DiffKind.Changed:
+                    alters.Add(diff);
+                    break;
+            }
+        }
+
+        var body = new StringBuilder(8192);
+
+        foreach (var schema in schemasToAdd.OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            body.AppendLine($"IF SCHEMA_ID(N'{Literal(schema.Name)}') IS NULL");
+            body.AppendLine($"    EXECUTE (N'CREATE SCHEMA {Literal(Id(schema.Name))}');");
+            body.AppendLine("GO");
+            body.AppendLine();
+            included.Add(schema);
+        }
+
+        // A module that reads another one is dropped first. With SCHEMABINDING the referenced
+        // module cannot be dropped while the dependent one exists. Removed modules exist on the
+        // target, so the target's reference graph decides.
+        var orderedDrops = DependencyOrder.Order(drops, result.Target.References, comparer, out _);
+        orderedDrops.Reverse();
+        foreach (var key in orderedDrops)
+        {
+            body.AppendLine(DropModule(key));
+            body.AppendLine("GO");
+            body.AppendLine();
+            included.Add(key);
+        }
+
+        // Procedures resolve names late, but views and functions do not, so new modules are
+        // created after the modules they reference.
+        var orderedCreates = DependencyOrder.Order(creates, result.Source.References, comparer, out var hadCycle);
+        foreach (var key in orderedCreates)
+            EmitModule(body, key, result, isCreate: true, included, skipped);
+
+        var alterKeys = DependencyOrder.Order(alters.Select(d => d.Key).ToList(), result.Source.References, comparer, out var alterCycle);
+        hadCycle |= alterCycle;
+        foreach (var key in alterKeys)
+            EmitModule(body, key, result, isCreate: false, included, skipped);
+
+        // DROP SCHEMA only works on an empty schema, so it runs after everything in it is gone.
+        foreach (var schema in schemasToDrop.OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            body.AppendLine($"IF SCHEMA_ID(N'{Literal(schema.Name)}') IS NOT NULL");
+            body.AppendLine($"    DROP SCHEMA {Id(schema.Name)};");
+            body.AppendLine("GO");
+            body.AppendLine();
+            included.Add(schema);
+        }
+
+        var sql = body.Length == 0 || !options.WrapInTransaction ? body.ToString() : InTransaction(body);
+        return new ScriptResult(sql, included, outOfScope, skipped, hadCycle);
+    }
+
+    private static string InTransaction(StringBuilder body)
+    {
+        var sb = new StringBuilder(body.Length + 256);
+        sb.AppendLine("SET XACT_ABORT ON;");
+        sb.AppendLine("SET NOCOUNT ON;");
+        sb.AppendLine("GO");
+        sb.AppendLine();
+        sb.AppendLine("BEGIN TRANSACTION;");
+        sb.AppendLine("GO");
+        sb.AppendLine();
+        sb.Append(body);
+        sb.AppendLine("IF @@TRANCOUNT > 0 COMMIT TRANSACTION;");
+        sb.AppendLine("GO");
+        return sb.ToString();
+    }
+
+    private static void EmitModule(
+        StringBuilder sb, ObjectKey key, CompareResult result,
+        bool isCreate, List<ObjectKey> included, List<SkippedObject> skipped)
+    {
+        var snapshot = result.Source.Objects[key];
+
+        if (string.IsNullOrWhiteSpace(snapshot.DisplayScript))
+        {
+            skipped.Add(new SkippedObject(key,
+                "no definition text, the object is encrypted, VIEW DEFINITION is missing or the snapshot was " +
+                "taken without display scripts"));
+            return;
+        }
+
+        var definition = snapshot.DisplayScript!.TrimEnd();
+        if (!isCreate)
+        {
+            var altered = ToAlter(definition, snapshot.UsesQuotedIdentifier ?? true);
+            if (altered is null)
+            {
+                skipped.Add(new SkippedObject(key,
+                    "the definition could not be read as T-SQL, so CREATE could not be turned into ALTER"));
+                return;
+            }
+            definition = altered;
+        }
+
+        sb.AppendLine($"SET ANSI_NULLS {OnOff(snapshot.UsesAnsiNulls)};");
+        sb.AppendLine($"SET QUOTED_IDENTIFIER {OnOff(snapshot.UsesQuotedIdentifier)};");
+        sb.AppendLine("GO");
+        sb.AppendLine(definition);
+        sb.AppendLine("GO");
+
+        sb.AppendLine();
+        included.Add(key);
+    }
+
+    private static string DropModule(ObjectKey key)
+    {
+        var name = Qualified(key);
+        return $"IF OBJECT_ID(N'{Literal(name)}', N'{TypeCode(key.Kind)}') IS NOT NULL{Environment.NewLine}" +
+               $"    DROP {DropKeyword(key.Kind)} {name};";
+    }
+
+    /// <summary>
+    /// Turns the CREATE of a module definition into ALTER. The keyword is found in the token stream,
+    /// not by text search, so a "create" inside a comment or a string literal is never touched.
+    /// <c>CREATE OR ALTER</c> becomes a plain <c>ALTER</c>. Only the first CREATE is replaced, a
+    /// procedure body may hold CREATE TABLE statements of its own.
+    /// </summary>
+    /// <returns>The altered definition, or null when the text cannot be tokenized or has no CREATE.</returns>
+    internal static string? ToAlter(string definition, bool quotedIdentifiers)
+    {
+        var parser = new TSql160Parser(quotedIdentifiers);
+        IList<TSqlParserToken> tokens;
+        IList<ParseError> errors;
+        using (var reader = new StringReader(definition))
+            tokens = parser.GetTokenStream(reader, out errors);
+
+        if (errors.Count > 0) return null;
+
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (token.TokenType is TSqlTokenType.WhiteSpace or TSqlTokenType.SingleLineComment or TSqlTokenType.MultilineComment)
+                continue;
+            if (token.TokenType != TSqlTokenType.Create) return null;
+
+            var end = token.Offset + token.Text.Length;
+
+            // CREATE OR ALTER: everything up to and including ALTER is replaced.
+            var next = NextSignificant(tokens, i + 1);
+            if (next >= 0 && tokens[next].TokenType == TSqlTokenType.Or)
+            {
+                var alter = NextSignificant(tokens, next + 1);
+                if (alter >= 0 && tokens[alter].TokenType == TSqlTokenType.Alter)
+                    end = tokens[alter].Offset + tokens[alter].Text.Length;
+            }
+
+            return string.Concat(definition.AsSpan(0, token.Offset), "ALTER", definition.AsSpan(end));
+        }
+
+        return null;
+    }
+
+    private static int NextSignificant(IList<TSqlParserToken> tokens, int from)
+    {
+        for (var i = from; i < tokens.Count; i++)
+            if (tokens[i].TokenType is not (TSqlTokenType.WhiteSpace or TSqlTokenType.SingleLineComment or TSqlTokenType.MultilineComment))
+                return i;
+        return -1;
+    }
+
+    private static string OnOff(bool? value) => value == false ? "OFF" : "ON";
+
+    private static string TypeCode(ObjectKind kind) => kind switch
+    {
+        ObjectKind.View => "V",
+        ObjectKind.Procedure => "P",
+        ObjectKind.ScalarFunction => "FN",
+        ObjectKind.InlineTableFunction => "IF",
+        ObjectKind.TableFunction => "TF",
+        ObjectKind.Trigger => "TR",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a module kind"),
+    };
+
+    private static string DropKeyword(ObjectKind kind) => kind switch
+    {
+        ObjectKind.View => "VIEW",
+        ObjectKind.Procedure => "PROCEDURE",
+        ObjectKind.Trigger => "TRIGGER",
+        _ => "FUNCTION",
+    };
+}
