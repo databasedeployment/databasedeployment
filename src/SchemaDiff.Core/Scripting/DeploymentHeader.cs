@@ -50,6 +50,11 @@ public static class DeploymentHeader
             : "   Mode      : safe mode, steps that lose data or are certain to fail are left out");
         sb.AppendLine("   The script runs in one transaction with SET XACT_ABORT ON. When a statement fails");
         sb.AppendLine("   everything is rolled back and the remaining batches do not run.");
+        if (script.HasStepsOutsideTransaction)
+        {
+            sb.AppendLine("   Full-text and scoped configuration statements are not allowed in a transaction.");
+            sb.AppendLine("   They run before BEGIN TRANSACTION or after COMMIT and are not rolled back.");
+        }
 
         List(sb, "Held back by safe mode", script.HeldBack.Select(Step));
         List(sb, "Data loss steps in this script", script.DataLossSteps.Select(Step));
@@ -64,9 +69,9 @@ public static class DeploymentHeader
     private static string Step(GatedAction action) =>
         action.Column == "(table)"
             ? $"{Qualified(action.Table)}: {action.Description}"
-            : $"{Qualified(action.Table)}.[{action.Column}]: {action.Description}";
+            : $"{Qualified(action.Table)}.{SqlName.Id(action.Column)}: {action.Description}";
 
-    private static string Qualified(ObjectKey key) => $"[{key.Schema}].[{key.Name}]";
+    private static string Qualified(ObjectKey key) => SqlName.Qualified(key);
 
     private static void List(StringBuilder sb, string title, IEnumerable<string> items)
     {

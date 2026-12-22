@@ -114,6 +114,31 @@ public class TableScriptWriterTests
     }
 
     [Fact]
+    public void Closing_brackets_in_table_column_and_constraint_names_are_doubled()
+    {
+        var odd = Catalog(c =>
+        {
+            c.Objects[0] = c.Objects[0] with { SchemaName = "sa]les", Name = "Or]der" };
+            c.Columns[1] = c.Columns[1] with { Name = "Cust]omerId" };
+            c.KeyConstraints[0] = c.KeyConstraints[0] with { Name = "PK_]q'" };
+            c.Indexes[0] = c.Indexes[0] with { Name = "PK_]q'" };
+            c.Indexes[1] = c.Indexes[1] with { Name = "IX_a]b'c" };
+            c.ForeignKeys[0] = c.ForeignKeys[0] with { Name = "FK_]x", IsDisabled = true };
+        });
+        var snapshot = SnapshotBuilder.Build(odd, new ExtractionReport(), SnapshotOptions.Default with { KeepDisplayScripts = true });
+
+        var script = snapshot.Objects[new ObjectKey("sa]les", "Or]der", ObjectKind.Table)].DisplayScript!;
+
+        Assert.StartsWith("CREATE TABLE [sa]]les].[Or]]der] (", script);
+        Assert.Contains("[Cust]]omerId]", script);
+        Assert.Contains("CONSTRAINT [PK_]]q'] PRIMARY KEY", script);
+        Assert.Contains("FOREIGN KEY ([Cust]]omerId])", script);
+        Assert.Contains("INDEX [IX_a]]b'c]", script);
+        Assert.Contains("NOCHECK CONSTRAINT [FK_]]x];", script);
+        Assert.DoesNotContain("[Cust]omerId]", script);
+    }
+
+    [Fact]
     public void Use_database_block_escapes_the_name()
     {
         var block = DeploymentHeader.UseDatabase("odd]name");

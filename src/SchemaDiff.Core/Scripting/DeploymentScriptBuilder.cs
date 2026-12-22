@@ -90,14 +90,29 @@ public sealed record DeploymentScript
 
     public bool HadDependencyCycle { get; init; }
 
+    /// <summary>
+    /// The script has statements that SQL Server does not allow inside a transaction (full-text
+    /// DDL and scoped configurations). They run before BEGIN TRANSACTION or after COMMIT.
+    /// </summary>
+    public bool HasStepsOutsideTransaction { get; init; }
+
     public bool IsEmpty => Included.Count == 0;
+}
+
+/// <summary>Where a section runs relative to the deployment transaction.</summary>
+public enum SectionPhase
+{
+    BeforeTransaction,
+    InTransaction,
+    AfterTransaction,
 }
 
 /// <summary>
 /// Composes the section generators into one deployment script. Sections run in dependency order:
-/// new schemas, types, tables, modules and finally the drop of removed schemas, which only works
-/// once everything in them is gone. Every section sees the same comparison, already reduced to
-/// the selected objects.
+/// new schemas, users and roles, types and the other objects tables build on, tables, modules,
+/// plan guides, permissions and extended properties, then the drops of removed types, principals
+/// and schemas, which only work once nothing uses them any more. Every section sees the same
+/// comparison, already reduced to the selected objects.
 ///
 /// The script is one transaction with SET XACT_ABORT ON. After every batch a guard turns on
 /// SET NOEXEC when the transaction is gone, so after a failure no later batch runs outside the
@@ -107,6 +122,9 @@ public sealed record DeploymentScript
 /// fail on a table with rows, leaves those steps out and lists them in the header. A removed
 /// schema whose objects are not all dropped by the script is kept as well, since DROP SCHEMA
 /// would fail.
+///
+/// Full-text DDL and scoped configurations are not allowed in a transaction. Their sections run
+/// before BEGIN TRANSACTION or after COMMIT, and the header says so.
 ///
 /// New sections are added to <see cref="Sections"/> with the object kinds they handle.
 /// </summary>
@@ -129,21 +147,34 @@ public static class DeploymentScriptBuilder
         IReadOnlySet<ObjectKind> HandledKinds,
         IReadOnlySet<ObjectKey> IncludedSoFar);
 
+    private static readonly IReadOnlySet<ObjectKind> NoKinds = new HashSet<ObjectKind>();
+
     /// <param name="Title">Comment line above the section in the script.</param>
     /// <param name="Kinds">Object kinds the section handles. Anything no section handles is out of scope.</param>
     internal sealed record ScriptSection(
         string Title,
         DeploymentSection Section,
         IReadOnlySet<ObjectKind> Kinds,
-        Func<CompareResult, SectionContext, SectionOutput> Write);
+        Func<CompareResult, SectionContext, SectionOutput> Write,
+        SectionPhase Phase = SectionPhase.InTransaction);
 
     internal static readonly IReadOnlyList<ScriptSection> Sections =
     [
+        new("Full-text indexes that are rebuilt", DeploymentSection.Tables, NoKinds, FullTextBefore, SectionPhase.BeforeTransaction),
         new("New schemas", DeploymentSection.Schemas, new HashSet<ObjectKind> { ObjectKind.Schema }, NewSchemas),
-        new("Types", DeploymentSection.Types, TypeScriptGenerator.HandledKinds, Types),
+        new("Users and roles", DeploymentSection.Security, RoleScriptGenerator.HandledKinds, Principals),
+        new("Types, sequences, synonyms and partitioning", DeploymentSection.Types, TypeScriptGenerator.HandledKinds, Types),
         new("Tables", DeploymentSection.Tables, new HashSet<ObjectKind> { ObjectKind.Table }, Tables),
+        new("Removed and changed plan guides", DeploymentSection.Settings, new HashSet<ObjectKind> { ObjectKind.PlanGuide }, PlanGuideDrops),
         new("Modules", DeploymentSection.Modules, ModuleScriptGenerator.HandledKinds, Modules),
+        new("Plan guides", DeploymentSection.Settings, new HashSet<ObjectKind> { ObjectKind.PlanGuide }, PlanGuides),
+        new("Permissions", DeploymentSection.Permissions, NoKinds, Permissions),
+        new("Extended properties", DeploymentSection.Permissions, NoKinds, ExtendedProperties),
+        new("Removed types, sequences, synonyms and partitioning", DeploymentSection.Types, TypeScriptGenerator.HandledKinds, RemovedTypes),
+        new("Removed users and roles", DeploymentSection.Security, RoleScriptGenerator.HandledKinds, RemovedPrincipals),
         new("Removed schemas", DeploymentSection.Schemas, new HashSet<ObjectKind> { ObjectKind.Schema }, RemovedSchemas),
+        new("Full-text catalogs, stoplists and indexes", DeploymentSection.Tables, FullTextScriptGenerator.HandledKinds, FullTextAfter, SectionPhase.AfterTransaction),
+        new("Database scoped configuration", DeploymentSection.Settings, new HashSet<ObjectKind> { ObjectKind.Database }, ScopedConfiguration, SectionPhase.AfterTransaction),
     ];
 
     // The lookahead also accepts a carriage return, so scripts with Windows line endings get the guard too.
@@ -178,17 +209,27 @@ public static class DeploymentScriptBuilder
         var gated = new List<GatedAction>();
         var hadCycle = false;
 
+        var before = new StringBuilder();
         var body = new StringBuilder(16384);
+        var after = new StringBuilder();
         foreach (var section in Sections)
         {
             var output = section.Write(selected, new SectionContext(options, holdBack, handled, includedSet));
             if (output.Sql.Length > 0)
             {
-                body.AppendLine($"-- {section.Title}");
-                body.AppendLine();
-                body.Append(GoLine.Replace(output.Sql.TrimEnd(), "GO" + Environment.NewLine + Guard + Environment.NewLine + "GO"));
-                body.AppendLine();
-                body.AppendLine();
+                var target = section.Phase switch
+                {
+                    SectionPhase.BeforeTransaction => before,
+                    SectionPhase.AfterTransaction => after,
+                    _ => body,
+                };
+                target.AppendLine($"-- {section.Title}{(section.Phase == SectionPhase.InTransaction ? string.Empty : ", outside the transaction")}");
+                target.AppendLine();
+                target.Append(section.Phase == SectionPhase.InTransaction
+                    ? GoLine.Replace(output.Sql.TrimEnd(), "GO" + Environment.NewLine + Guard + Environment.NewLine + "GO")
+                    : output.Sql.TrimEnd());
+                target.AppendLine();
+                target.AppendLine();
             }
 
             foreach (var key in output.Included)
@@ -217,17 +258,21 @@ public static class DeploymentScriptBuilder
             Risks = remainingRisks,
             BlockingCount = blockingCount,
             HadDependencyCycle = hadCycle,
+            HasStepsOutsideTransaction = before.Length > 0 || after.Length > 0,
         };
 
-        if (body.Length == 0 && held.Count == 0 && skipped.Count == 0 && outOfScope.Count == 0) return script;
+        var statements = before.Length + body.Length + after.Length;
+        if (statements == 0 && held.Count == 0 && skipped.Count == 0 && outOfScope.Count == 0) return script;
 
-        var sql = new StringBuilder(body.Length + 4096);
+        var sql = new StringBuilder(statements + 4096);
         sql.Append(DeploymentHeader.Comment(result, options, script));
         if (warning.Length > 0) sql.AppendLine().Append(warning);
         sql.AppendLine();
+        if (statements > 0 && options.UseTargetDatabase)
+            sql.Append(DeploymentHeader.UseDatabase(result.Target.Database)).AppendLine();
+        sql.Append(before);
         if (body.Length > 0)
         {
-            if (options.UseTargetDatabase) sql.Append(DeploymentHeader.UseDatabase(result.Target.Database)).AppendLine();
             sql.AppendLine("SET XACT_ABORT ON;");
             sql.AppendLine("SET NOCOUNT ON;");
             sql.AppendLine("GO");
@@ -239,6 +284,10 @@ public static class DeploymentScriptBuilder
             sql.AppendLine("IF @@TRANCOUNT > 0 COMMIT TRANSACTION;");
             sql.AppendLine("GO");
             sql.AppendLine();
+        }
+        sql.Append(after);
+        if (body.Length > 0)
+        {
             sql.AppendLine("SET NOEXEC OFF;");
             sql.AppendLine("GO");
         }
@@ -317,9 +366,74 @@ public static class DeploymentScriptBuilder
     {
         var script = TypeScriptGenerator.Generate(result, new TypeScriptOptions
         {
-            IncludeDrops = context.Options.IncludeDrops && context.Options.DropRemovedTypes,
             RecreateChangedTableTypes = context.Options.RecreateChangedTableTypes,
+            Part = TypeScriptPart.CreatesAndChanges,
         });
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput RemovedTypes(CompareResult result, SectionContext context)
+    {
+        var script = TypeScriptGenerator.Generate(result, new TypeScriptOptions
+        {
+            IncludeDrops = context.Options.IncludeDrops && context.Options.DropRemovedTypes,
+            IncludeOtherDrops = context.Options.IncludeDrops,
+            Part = TypeScriptPart.Drops,
+        });
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput Principals(CompareResult result, SectionContext context)
+    {
+        var script = RoleScriptGenerator.Generate(result);
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput RemovedPrincipals(CompareResult result, SectionContext context)
+    {
+        var script = RoleScriptGenerator.GenerateDrops(result, new RoleScriptOptions { IncludeDrops = context.Options.IncludeDrops });
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput PlanGuideDrops(CompareResult result, SectionContext context)
+    {
+        var script = SettingsScriptGenerator.PlanGuideDrops(result, context.Options.IncludeDrops);
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput PlanGuides(CompareResult result, SectionContext context)
+    {
+        var script = SettingsScriptGenerator.PlanGuides(result);
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput Permissions(CompareResult result, SectionContext context)
+    {
+        var script = PermissionScriptGenerator.Generate(result, context.IncludedSoFar);
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput ExtendedProperties(CompareResult result, SectionContext context)
+    {
+        var script = ExtendedPropertyScriptGenerator.Generate(result, context.IncludedSoFar);
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput FullTextBefore(CompareResult result, SectionContext context)
+    {
+        var script = FullTextScriptGenerator.Before(result);
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput FullTextAfter(CompareResult result, SectionContext context)
+    {
+        var script = FullTextScriptGenerator.After(result, context.Options.IncludeDrops);
+        return new SectionOutput(script.Sql, script.Included, script.Skipped);
+    }
+
+    private static SectionOutput ScopedConfiguration(CompareResult result, SectionContext context)
+    {
+        var script = SettingsScriptGenerator.ScopedConfiguration(result);
         return new SectionOutput(script.Sql, script.Included, script.Skipped);
     }
 

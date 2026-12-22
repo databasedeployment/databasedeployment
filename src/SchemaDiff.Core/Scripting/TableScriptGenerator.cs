@@ -73,6 +73,14 @@ public sealed record TableScriptResult(
 /// </summary>
 public static class TableScriptGenerator
 {
+    /// <summary>Parts of a table that other sections script.</summary>
+    internal static readonly IReadOnlySet<string> PartsHandledElsewhere = new HashSet<string>(StringComparer.Ordinal)
+    {
+        ScriptParts.ExtendedProperties,
+        ScriptParts.Permissions,
+        "fullText",
+    };
+
     public static TableScriptResult Generate(CompareResult result, TableScriptOptions? options = null)
     {
         options ??= TableScriptOptions.Default;
@@ -163,6 +171,22 @@ public static class TableScriptGenerator
         sb.AppendLine(snapshot.DisplayScript!.TrimEnd());
         sb.AppendLine("GO");
         sb.AppendLine();
+
+        // The display script holds the table, its keys and regular indexes. User statistics and XML
+        // and spatial indexes are separate statements that need the table, so they follow it.
+        var qualified = Qualified(key);
+        var extras = (snapshot.StatisticsDefinitions ?? [])
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(s => StatisticsScript.Create(qualified, s))
+            .Concat(SpecialIndexScript.CreateAll(qualified, snapshot))
+            .ToList();
+        if (extras.Count > 0)
+        {
+            foreach (var statement in extras) sb.AppendLine(statement);
+            sb.AppendLine("GO");
+            sb.AppendLine();
+        }
+
         included.Add(key);
     }
 
@@ -291,6 +315,9 @@ public static class TableScriptGenerator
         AppendIndexConstraintDiff(qualified, source, target, pre, post, fkDrops, fkAdds,
             options.ValidateNewConstraints, retyped);
         AppendStatisticsDiff(qualified, source, target, pre, post);
+        var (specialDrops, specialCreates) = SpecialIndexScript.Diff(qualified, source, target);
+        pre.InsertRange(0, specialDrops);   // an XML index on a column blocks changes to it like any index
+        post.AddRange(specialCreates);
         AppendDefaultDiff(qualified, sourceByName, targetByName, pre, post);
         var hasForeignKeyChanges = fkDrops.Count + fkAdds.Count > foreignKeyStatements;
 
@@ -317,6 +344,9 @@ public static class TableScriptGenerator
         {
             // Everything this table needed was held back. The steps are listed there, not as skipped.
             if (heldBack.Any(a => a.Table == key)) return;
+
+            // Extended properties, permissions and the full-text index have sections of their own.
+            if (diff.ChangedParts.Count > 0 && diff.ChangedParts.All(PartsHandledElsewhere.Contains)) return;
 
             if (localSkips.Count == 0)
             {
