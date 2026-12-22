@@ -1,4 +1,5 @@
 using System.Reflection;
+using SchemaDiff.Core.Analysis;
 using SchemaDiff.Core.Extraction;
 
 namespace SchemaDiff.Core.Tests;
@@ -39,7 +40,7 @@ public class CatalogQueryTests
     public void All_queries_are_discovered()
     {
         // Queries are collected by reflection. Finding none would make every theory below pass silently.
-        Assert.True(Queries.Count >= 20, $"fewer queries than expected: {Queries.Count}");
+        Assert.True(Queries.Count >= 50, $"fewer queries than expected: {Queries.Count}");
     }
 
     [Theory]
@@ -133,5 +134,108 @@ public class CatalogQueryTests
     {
         Assert.Contains("is_ms_shipped = 0", Sql.Objects, StringComparison.Ordinal);
         Assert.Contains("temporal_type = 1", Sql.Objects, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Statistics_query_excludes_auto_created_and_index_statistics()
+    {
+        // Auto created and index statistics are not schema differences. Without the filter every
+        // comparison would fill up with hundreds of false differences.
+        Assert.Contains("user_created = 1", Sql.Statistics, StringComparison.Ordinal);
+        Assert.Contains("user_created = 1", Sql.StatisticColumns, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Statistic_columns_query_carries_the_ordinal()
+    {
+        // stats_column_id is the column order inside the statistic. The first column carries the histogram.
+        Assert.Contains("stats_column_id", Sql.StatisticColumns, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Sequence_query_leaves_out_the_current_value()
+    {
+        // current_value moves with every NEXT VALUE FOR. Reading it would make every sequence look changed.
+        Assert.DoesNotContain("current_value", Sql.Sequences, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Role_query_reads_fixed_roles_and_leaves_out_public()
+    {
+        Assert.Contains("is_fixed_role = 1", Sql.Roles, StringComparison.Ordinal);
+        Assert.Contains("<> N'public'", Sql.Roles, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void User_query_leaves_out_built_in_principals()
+    {
+        foreach (var name in new[] { "dbo", "guest", "INFORMATION_SCHEMA", "sys" })
+            Assert.Contains($"N'{name}'", Sql.Users, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Scoped_configuration_query_reads_only_changed_values()
+    {
+        // Defaults differ between versions. Comparing them would turn a version difference into a schema difference.
+        Assert.Contains("is_value_default = 0", Sql.DatabaseScopedConfigurations, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Legacy_rule_and_default_query_leaves_out_column_defaults()
+    {
+        // A DEFAULT constraint also has type D. It belongs to its table and has a parent object.
+        Assert.Contains("parent_object_id = 0", Sql.LegacyRuleDefaults, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(7)]
+    public void Extended_property_query_reads_every_supported_class(int propertyClass)
+    {
+        Assert.Contains($"CAST({propertyClass} AS tinyint)", Sql.ExtendedProperties, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Permission_query_reads_database_object_and_schema_permissions(int permissionClass)
+    {
+        Assert.Contains($"CAST({permissionClass} AS tinyint)", Sql.Permissions, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Partition_boundaries_are_read_in_order()
+    {
+        Assert.Contains("ORDER BY prv.function_id, prv.boundary_id", Sql.PartitionRangeValues, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY dds.partition_scheme_id, dds.destination_id", Sql.PartitionSchemeFiles, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Xml_schema_content_leaves_out_the_built_in_collection()
+    {
+        // schema_id 4 is sys. Its collection is part of every database and cannot be scripted.
+        Assert.Contains("schema_id <> 4", Sql.XmlSchemaCollectionContent, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(CoverageProbeQueries))]
+    public void Coverage_probe_query_is_read_only(string item, string sql)
+    {
+        Assert.Null(WritingKeywordIn(sql, item));
+    }
+
+    public static TheoryData<string, string> CoverageProbeQueries
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var probe in CoverageProbe.Probes) data.Add(probe.Item, probe.Sql);
+            return data;
+        }
     }
 }
