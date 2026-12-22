@@ -13,6 +13,15 @@ internal static class JobSource
     {
         if (arguments.Config is not null) return await JobConfiguration.LoadAsync(arguments.Config, ct);
 
+        // A snapshot file replaces one side. The job keeps the live connection string, the file side stays empty.
+        if (arguments.UsesSnapshot)
+        {
+            var name = arguments.TargetSnapshot is { } file
+                ? Path.GetFileNameWithoutExtension(file)
+                : new ComparisonJob("snapshot", arguments.Target!, arguments.Target!).TargetLabel;
+            return [new ComparisonJob(name, arguments.Source ?? string.Empty, arguments.Target ?? string.Empty)];
+        }
+
         var source = arguments.Source!;
         var target = arguments.Target!;
 

@@ -93,7 +93,7 @@ public sealed class CliAppTests : IDisposable
     }
 
     [Fact]
-    public async Task Script_writes_the_file_and_names_what_it_does_not_cover()
+    public async Task Script_writes_the_deployment_script_in_safe_mode()
     {
         var path = Path.Combine(_directory, "deploy.sql");
 
@@ -103,9 +103,11 @@ public sealed class CliAppTests : IDisposable
         Assert.True(_calls.Single().Options.KeepDisplayScripts);
         var sql = await File.ReadAllTextAsync(path);
         Assert.Contains("CREATE TABLE [dbo].[Invoice]", sql);
-        Assert.Contains("Created objects: 2", output);
-        Assert.Contains("Out of scope   : 2", output);
-        Assert.Contains("Procedure [dbo].[LegacyReport]", output);
+        Assert.Contains("SET XACT_ABORT ON", sql);
+        Assert.Contains("DROP PROCEDURE [dbo].[LegacyReport]", sql);
+        Assert.Contains("Script written : " + path, output);
+        Assert.Contains("Safe mode      : on", output);
+        Assert.Contains("Objects        : 4", output);
     }
 
     [Fact]
@@ -124,12 +126,12 @@ public sealed class CliAppTests : IDisposable
     [InlineData("deploy.sql", 1, "deploy.sql")]
     [InlineData("deploy.sql", 2, "deploy.Sales.sql")]
     [InlineData("out/deploy.sql", 2, "out/deploy.Sales.sql")]
-    public void Script_path_gets_the_job_name_only_for_several_jobs(string path, int jobs, string expected)
+    public void Output_path_gets_the_job_name_only_for_several_jobs(string path, int jobs, string expected)
     {
         var job = ComparisonJob.ForDatabase(Dev, Prod, "Sales");
 
         Assert.Equal(expected.Replace('/', Path.DirectorySeparatorChar),
-            CliApp.ScriptPath(path.Replace('/', Path.DirectorySeparatorChar), job, jobs));
+            CliApp.OutputPath(path.Replace('/', Path.DirectorySeparatorChar), job, jobs));
     }
 
     [Fact]
@@ -137,7 +139,7 @@ public sealed class CliAppTests : IDisposable
     {
         var job = new ComparisonJob("Sales/EU:1", Dev, Prod);
 
-        Assert.Equal("deploy.Sales_EU_1.sql", CliApp.ScriptPath("deploy.sql", job, 2));
+        Assert.Equal("deploy.Sales_EU_1.sql", CliApp.OutputPath("deploy.sql", job, 2));
     }
 
     [Fact]
