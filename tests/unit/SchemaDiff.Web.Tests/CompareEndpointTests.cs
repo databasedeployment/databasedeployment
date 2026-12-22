@@ -125,7 +125,10 @@ public sealed class CompareEndpointTests : IClassFixture<WebAppFactory>
         var table = Assert.Single(changes, c => c.GetProperty("action").GetString() == "Change");
         Assert.Equal("Table", table.GetProperty("objectType").GetString());
         Assert.Equal("Customer", table.GetProperty("name").GetString());
-        Assert.Equal(["columns"], table.GetProperty("changedParts").EnumerateArray().Select(p => p.GetString()));
+        var phone = Assert.Single(table.GetProperty("children").EnumerateArray());
+        Assert.Equal("Add", phone.GetProperty("action").GetString());
+        Assert.Equal("Columns", phone.GetProperty("category").GetString());
+        Assert.Equal("Phone", phone.GetProperty("name").GetString());
         Assert.Contains(changes, c => c.GetProperty("action").GetString() == "Add" && c.GetProperty("objectType").GetString() == "View");
         Assert.Contains(changes, c => c.GetProperty("action").GetString() == "Delete" && c.GetProperty("name").GetString() == "OldProc");
     }
