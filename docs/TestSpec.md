@@ -491,34 +491,39 @@ Section 4.2. Sessions are planned between the release of v1.0.0 and the demo on 
 
 ### 4.1 Implementation Summary and Test Coverage
 
-**Build:** release candidate of v1.0.0 on `main`, commit pending  
+**Build:** tag `v1.0.0` on `main`. The results were obtained on the release candidate, whose source tree is identical to
+the tagged release.  
 **Test environment:** `windows-latest` with SQL Server Express LocalDB and Windows authentication, `ubuntu-latest` with the
-SQL Server 2022 container and a SQL login, .NET 8 SDK from `global.json`, one manual macOS run. Data: fixtures `dev.sql`,
+SQL Server 2022 container and a SQL login, .NET 8 SDK from `global.json`. Manual runs on macOS (Apple M4) against SQL
+Server 2022 in Docker, plus a Linux container. Data: fixtures `dev.sql`,
 `prod.sql`, `layers.sql` (DEV and PROD) and the two 10,000 object benchmark databases.  
-**Execution period and tester(s):** pending. CI runs unit and integration tests. Mücahit Günay and Enes Birol Tatlı run
+**Execution period and tester(s):** 21 to 22 December 2026. CI runs unit and integration tests. Mücahit Günay and Enes Birol Tatlı run
 the black box cases, the other members their Section 3 tests.
 
 Each test ID counts once with its latest status. A UNIT or IT class passes only when all its methods pass on both CI legs.
-An IT class skipped for lack of a server counts as Blocked. Cases of parts not yet merged are planned but not implemented.
+A class skipped for lack of a server or platform counts as Blocked.
+BB-40 has no feature in v1.0.0 and is the only case not implemented.
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---:|---:|---:|---:|---:|---:|
-| Integration | 12 | pending | pending | pending | pending | pending |
-| Black box | 48 | pending | pending | pending | pending | pending |
-| Unit | 90 | pending | pending | pending | pending | pending |
-| Additional tests | 17 | pending | pending | pending | pending | pending |
-| **Total** | 167 | pending | pending | pending | pending | pending |
+| Integration | 10 | 10 | 10 | 0 | 0 | 0 |
+| Black box | 48 | 47 | 46 | 0 | 0 | 2 |
+| Unit | 89 | 89 | 88 | 0 | 1 | 0 |
+| Additional tests | 17 | 17 | 14 | 0 | 0 | 3 |
+| **Total** | 164 | 163 | 158 | 0 | 1 | 5 |
 
 **Coverage method:** Option 1, code coverage measured with a test tool.
 
 #### Option 1: Code Coverage Using a Test Tool
 
-**Tool, version, and command:** coverlet.collector 6.0.4 on the Ubuntu leg with `SCHEMADIFF_TEST_SQL` set. ReportGenerator
-merges the three Cobertura files, so a line covered by any test project counts once.
+**Tool, version, and command:** coverlet.collector 6.0.4 in run R-04 on macOS with `SCHEMADIFF_TEST_SQL` set, ReportGenerator
+5.6.3 merges the three Cobertura files, so a line covered by any test project counts once.
 
 ```bash
-dotnet test SchemaDiff.sln --configuration Release --collect "XPlat Code Coverage" --results-directory TestResults
-reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:coverage -reporttypes:TextSummary
+dotnet test SchemaDiff.sln --configuration Release \
+  --collect "XPlat Code Coverage" --results-directory TestResults
+reportgenerator -reports:"TestResults/*/coverage.cobertura.xml" \
+  -targetdir:coverage -reporttypes:Cobertura,TextSummary
 ```
 
 **Metric and scope:** line coverage of `SchemaDiff.Core`, `SchemaDiff.Cli` and `SchemaDiff.Web`. Excluded are the test
@@ -529,12 +534,13 @@ exercised by the browser check) and the benchmark tool (not shipped).
 
 | Assembly | Covered lines | Measurable lines | Line coverage |
 |---|---:|---:|---:|
-| `SchemaDiff.Core` | pending | pending | pending |
-| `SchemaDiff.Cli` | pending | pending | pending |
-| `SchemaDiff.Web` | pending | pending | pending |
-| **Total** | pending | pending | pending |
+| `SchemaDiff.Core` | 5,664 | 5,903 | 96.0% |
+| `SchemaDiff.Cli` (assembly `schemadiff`) | 1,071 | 1,136 | 94.3% |
+| `SchemaDiff.Web` | 616 | 634 | 97.2% |
+| **Total** | 7,351 | 7,673 | 95.8% |
 
-The total is calculated from the summed line counts, not as an average of percentages. NFR-11 targets at least 80% for Core.
+The total uses the summed line counts, not an average of percentages.
+Core is above the NFR-11 target of 80%.
 
 ### 4.2 Test Execution Results
 
