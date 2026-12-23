@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>schemadiff-benchmark</AssemblyName>
+    <RootNamespace>SchemaDiff.Benchmark</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only for the optional comparison with SSDT's engine (the dacfx option). It runs on Windows, Linux and macOS. -->
+    <PackageReference Include="Microsoft.SqlServer.DacFx" Version="170.6.60" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SchemaDiff.Core\SchemaDiff.Core.csproj" />
+  </ItemGroup>
+
+</Project>
