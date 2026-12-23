@@ -184,3 +184,30 @@ keeps the input order and puts a warning in the script header (FR-18).
 
 The script is split at GO lines, `GO n` repeats a batch, and all batches run on one connection so a transaction in the script
 spans them. Errors carry the line number in the whole script, not in the batch.
+
+### 3.3 Data Flow Diagram
+
+#### 3.3.1 Level 0 — Context Diagram
+
+![DFD level 0](images/design-spec/dfd-level0.png)
+
+SchemaDiff exchanges connection details, options and results with the user, job selections and reports with the CI/CD pipeline,
+catalog queries, scripts and messages with SQL Server, and schema metadata prompts with the optional AI provider.
+
+#### 3.3.2 Level 1 — Main System Processes
+
+![DFD level 1](images/design-spec/dfd-level1.png)
+
+Dashed elements belong to the optional AI assistant, which is not part of release v1.0.0.
+
+| Process ID | Process name | Input data flows | Output data flows | Related data store(s) | Related FR / UC ID(s) |
+|---|---|---|---|---|---|
+| 1.0 | Manage connections | connection details, recent entry | validated connection, database list | D1 Recent connections | FR-01 to FR-05 / UC-01 |
+| 2.0 | Extract schema | catalog rows, imported snapshot | snapshots, exported snapshot | D3 Snapshot files | FR-06 to FR-10, FR-41 / UC-02, UC-11 |
+| 3.0 | Compare snapshots | source and target snapshots | comparison result | D4 Comparison sessions | FR-14 to FR-17 / UC-04 |
+| 4.0 | Analyze deployment risk | changed tables, row counts | risk findings | D4 | FR-25 to FR-28 / UC-07 |
+| 5.0 | Generate deployment script | comparison result, selection, risk findings | deployment and rollback scripts, migration pair | D5 Migration files | FR-18 to FR-24, FR-29 / UC-06, UC-08 |
+| 6.0 | Execute scripts and migrations | script batches, pending migrations | server messages, history records | D5 | FR-30 to FR-35 / UC-09, UC-15 |
+| 7.0 | Orchestrate CLI jobs | job definitions, selection | job results, exit code | D2 Job configuration | FR-36 to FR-40 / UC-10 |
+| 8.0 | Report | comparison and risk results | HTML and JSON reports | D4 | FR-43 / UC-12 |
+| 9.0 | Explain with AI (optional) | comparison and risk results, AI request | metadata prompt, explanations | D4 | FR-48 to FR-51 / UC-14 |
