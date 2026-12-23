@@ -420,3 +420,39 @@ without `SCHEMADIFF_TEST_SQL`.
 | SQL Server 2022 container, LocalDB | `2022-latest` | Test servers |
 | puppeteer, headless Chrome | Node.js | Browser check |
 | `tools/SchemaDiff.Benchmark` | WBS-15.5 | 10,000 object timing, DacFx |
+
+---
+
+## 3. Additional Tests (Plan)
+
+These tests check non-functional requirements on the release candidate after the integration stage is green.
+
+### 3.1 Security Testing
+
+SchemaDiff holds credentials and can change a database, so the tests target secrets, network exposure and unintended writes.
+AI privacy (NFR-14) is **Not applicable**, because v1.0.0 contains no AI code.
+
+| Test ID | Case | Tool and setup | Pass criterion |
+|---|---|---|---|
+| SEC-01 | Remembered passwords, failing CLI login, report export, then search for the password | `grep -r` over profile, reports, console output, CI logs | No plain text password (NFR-01) |
+| SEC-02 | Web backend listen address | `ss -ltn`, connection from a second machine | Only `127.0.0.1`, remote refused (NFR-03) |
+| SEC-03 | Statements sent while comparing | Extended Events session | Only SELECT (NFR-02) |
+| SEC-04 | Names with `]`, quotes, `--`, migration named `../../etc/passwd` | Fixture copy, deploy, save migration | Exact names, file stays in its folder |
+| SEC-05 | Windows login on Linux, API responses via `curl` | Web app on Ubuntu | Refused, no password returned |
+| SEC-06 | Vulnerable packages | `dotnet list package --vulnerable` | No high or critical finding |
+
+### 3.2 Performance Testing
+
+NFR-04 asks for comparing two 10,000+ object databases within 30 s on a local network, at least five times faster than DacFx.
+NFR-05 asks for the first progress update within 1 s. The benchmark tool `tools/SchemaDiff.Benchmark` (WBS-15.5, 15.6) creates two such databases on SQL
+Server 2022 with all main object kinds and changes about 1% of the second. Each case runs five times after a warm-up, and the
+median, minimum and maximum are reported.
+
+| Test ID | Case | Tool | Pass criterion |
+|---|---|---|---|
+| PERF-01 | Full comparison, default options | Benchmark tool, CLI | Median at most 30 s, all changes found |
+| PERF-02 | Same pair with DacFx | Benchmark tool | DacFx median at least 5 times ours |
+| PERF-03 | Start to first progress event | SSE timestamps, browser check | At most 1 s every run |
+| PERF-04 | Export, then live against snapshot | CLI `snapshot` | Within 30 s, size recorded |
+
+A miss is analyzed with the phase timings of `CompareProgress` before any fix, then the set is repeated.
