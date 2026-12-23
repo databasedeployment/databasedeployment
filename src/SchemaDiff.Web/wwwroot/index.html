@@ -27,6 +27,8 @@
 
   <div class="actions">
     <button class="btn primary" id="compareBtn" disabled data-i18n="compare">Compare</button>
+    <button class="btn" id="scriptBtn" disabled data-i18n="generateScript">Generate script</button>
+    <button class="iconbtn" id="settingsBtn" data-i18n-title="settings" data-i18n-aria="settings" title="Comparison settings">⚙</button>
     <button class="iconbtn" id="langBtn" data-i18n-title="toggleLang" title="Language"><span class="lang" id="langLabel">TR</span></button>
   </div>
 </header>
@@ -48,6 +50,7 @@
       <div class="grow"></div>
       <div class="viewtabs" role="tablist">
         <button class="vtab active" data-view="tree" role="tab" data-i18n="tabDifferences">Differences</button>
+        <button class="vtab" data-view="risks" role="tab"><span data-i18n="tabRisks">Deployment risk</span> <b class="badge hot" id="blockCount">0</b></button>
         <button class="vtab" data-view="renames" role="tab"><span data-i18n="tabRenames">Possible renames</span> <b class="badge" id="renameCount">0</b></button>
       </div>
     </div>
@@ -64,6 +67,15 @@
 
     <div class="scroll" id="treeWrap" tabindex="0"><div id="tree"></div></div>
     <div class="scroll" id="renameWrap" hidden></div>
+    <div class="scroll" id="riskWrap" hidden>
+      <div class="risk-head">
+        <label class="check"><input type="checkbox" id="safeMode" checked> <b data-i18n="safeMode">Safe mode</b></label>
+        <span class="hint" data-i18n="safeModeHint">Steps that lose data or fail on a table with rows are left out of the script and listed.</span>
+      </div>
+      <div id="riskTable"></div>
+      <h3 class="section" data-i18n="heldBackTitle">Steps that need attention</h3>
+      <div id="gatedList"></div>
+    </div>
   </section>
 
   <div class="splitter" id="splitter" role="separator" aria-orientation="horizontal"></div>
@@ -92,6 +104,69 @@
   </div>
 </main>
 </div><!-- .app -->
+
+<!-- ---------- Settings ---------- -->
+<div class="scrim" id="settingsScrim" hidden></div>
+<div class="dialog narrow" id="settingsDialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+  <div class="dialog-head">
+    <h2 id="settingsTitle" data-i18n="settingsTitle">Comparison settings</h2>
+    <button class="x" data-i18n-title="close" data-i18n-aria="close" id="settingsClose">✕</button>
+  </div>
+  <div class="dialog-body single" id="settingsBody"></div>
+  <div class="dialog-foot">
+    <span class="hint" data-i18n="settingsStored">Kept in this browser only.</span>
+    <div class="grow"></div>
+    <button class="btn ghost" id="settingsReset" data-i18n="settingsReset">Reset to defaults</button>
+    <button class="btn primary" id="settingsSave" data-i18n="save">Save</button>
+  </div>
+</div>
+
+<!-- ---------- Script and execution ---------- -->
+<div class="scrim" id="scriptScrim" hidden></div>
+<div class="dialog wide" id="scriptDialog" role="dialog" aria-modal="true" aria-labelledby="scriptTitle" hidden>
+  <div class="dialog-head">
+    <h2 id="scriptTitle" data-i18n="scriptTitle">Deployment script</h2>
+    <div class="script-opts">
+      <label class="check"><input type="checkbox" id="scriptSafe" checked> <span data-i18n="safeMode">Safe mode</span></label>
+      <label class="check"><input type="checkbox" id="scriptDrops" checked> <span data-i18n="includeDrops">Drop objects missing in the source</span></label>
+      <button class="btn ghost sm" id="scriptRegenerate" data-i18n="regenerate">Generate again</button>
+    </div>
+    <button class="x" data-i18n-title="close" data-i18n-aria="close" id="scriptClose">✕</button>
+  </div>
+  <div class="script-tabs" role="tablist">
+    <button class="stab active" data-tab="deploy" data-i18n="tabDeploy">Deployment</button>
+    <button class="stab" data-tab="rollback" data-i18n="tabRollback">Rollback</button>
+    <button class="stab" data-tab="messages"><span data-i18n="tabMessages">Messages</span> <span class="exec-dot" id="execDot" hidden></span></button>
+  </div>
+  <div class="script-info" id="scriptInfo"></div>
+  <div class="script-body">
+    <div class="code" id="scriptCode"></div>
+    <div class="messages" id="execMessages" hidden></div>
+  </div>
+  <div class="dialog-foot">
+    <span class="exec-status" id="execStatus"></span>
+    <div class="grow"></div>
+    <button class="btn ghost" id="copyBtn" data-i18n="copy">Copy</button>
+    <button class="btn ghost" id="downloadBtn" data-i18n="download">Download</button>
+    <button class="btn ghost" id="execCancelBtn" data-i18n="stopRun" hidden>Stop</button>
+    <button class="btn ghost" id="recompareBtn" data-i18n="compareAgain" hidden>Compare again</button>
+    <button class="btn danger" id="runBtn" data-i18n="runOnTarget">Run on target…</button>
+  </div>
+</div>
+
+<div class="scrim top" id="confirmScrim" hidden></div>
+<div class="dialog narrow top" id="confirmDialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" hidden>
+  <div class="dialog-head"><h2 id="confirmTitle" data-i18n="confirmTitle">Run on the database?</h2></div>
+  <div class="dialog-body single">
+    <p class="confirm-target" id="confirmTarget"></p>
+    <p class="hint" id="confirmText"></p>
+  </div>
+  <div class="dialog-foot">
+    <div class="grow"></div>
+    <button class="btn ghost" id="confirmNo" data-i18n="cancel">Cancel</button>
+    <button class="btn danger" id="confirmYes" data-i18n="confirmRun">Yes, run it</button>
+  </div>
+</div>
 
 <!-- ---------- Connection dialog ---------- -->
 <div class="scrim" id="connScrim" hidden></div>
