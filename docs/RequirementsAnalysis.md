@@ -53,52 +53,53 @@ Each requirement completes "The system shall …".
 | FR-11 | T-03 | D-01 | Normalize module bodies on the token stream (whitespace, comments, semicolons, casing, quoting), never changing string literals. | Must | Golden files |
 | FR-12 | T-03 | D-01 | Compute XxHash128 hashes per object and per sub-part. | Must | Hash tests |
 | FR-13a | T-03 | D-01 | Ignore differences that only come from formatting and system generated names (system named constraints, name casing). | Must | Golden files, naming tests |
-| FR-13b | T-03 | D-01, D-04 | Let the user switch the other comparison options (column order, collation, identity, index options). | Must | Option tests |
+| FR-13b | T-03 | D-01, D-04 | Let the user switch the other comparison options (column order, collation, identity, index options). | Should | Option tests |
 | FR-14 | T-04 | D-01 | Classify every object as added, removed, changed, equal or indeterminate by hash. | Must | End-to-end fixture test |
-| FR-15 | T-04 | D-01, D-04 | Show the changed sub-parts of an object as a change tree. | Must | Change tree tests |
-| FR-16 | T-04 | D-01 | Compare every object kind in the charter scope and report kinds it cannot script. | Must | Coverage matrix test |
-| FR-17 | T-05 | D-01 | Report removed and added objects with identical structure as rename candidates, without sp_rename. | Should | Rename tests |
+| FR-15 | T-04 | D-01, D-04 | Show the changed sub-parts of an object as a change tree. | Should | Change tree tests |
+| FR-16 | T-04 | D-01 | Compare every object kind in the charter scope and report kinds it cannot script. | Should | Coverage matrix test |
+| FR-17 | T-05 | D-01 | Report removed and added objects with identical structure as rename candidates, without sp_rename. | Could | Rename tests |
 | FR-18a | T-06 | D-02 | Order the script by dependency (types, tables, modules, security, permissions, settings). | Must | Ordering tests |
-| FR-18b | T-06 | D-02 | Keep a dependency cycle in input order and warn about it. | Must | Cycle test |
-| FR-19 | T-06 | D-02 | Turn CREATE of an existing module into ALTER at token level. | Must | Token level tests |
+| FR-18b | T-06 | D-02 | Keep a dependency cycle in input order and warn about it. | Should | Cycle test |
+| FR-19 | T-06 | D-02 | Turn CREATE of an existing module into ALTER at token level. | Should | Token level tests |
 | FR-20 | T-06 | D-02 | Wrap the script in one transaction with XACT_ABORT ON. | Must | Fault injection |
 | FR-21 | T-06 | D-02, D-04 | Run in safe mode by default, leaving data loss steps out and listing them. | Must | Column drop test |
-| FR-22 | T-06 | D-02, D-04 | Script only the objects the user selected. | Must | Selection tests |
-| FR-23 | T-06 | D-02 | Generate a rollback script that restores the target schema. | Must | Round trip test |
-| FR-24 | T-06 | D-02 | Generate a mixed direction script with the direction chosen per object. | Should | Bidirectional tests |
+| FR-22 | T-06 | D-02, D-04 | Script only the objects the user selected. | Should | Selection tests |
+| FR-23 | T-06 | D-02 | Generate a rollback script that restores the target schema. | Should | Round trip test |
+| FR-24 | T-06 | D-02 | Generate a mixed direction script with the direction chosen per object. | Could | Bidirectional tests |
 | FR-25 | T-07 | D-02, D-04 | Classify table changes as safe, in place, blocked if not empty or data loss, using target row counts. | Must | Risk tests |
 | FR-26 | T-07 | D-02 | Treat an unknown row count or uncertain change as risky. | Must | Missing row count test |
 | FR-27 | T-07 | D-02, D-04 | Mark data dependent blocks as conditional. | Should | Conditional flag tests |
-| FR-28 | T-07 | D-02, D-03, D-04 | Report trigger enabled or disabled state in source and target. | Should | Layered fixture report |
-| FR-29 | T-08 | D-02, D-03 | Save a comparison as `V###__description.sql` with a rollback file. | Must | Naming tests |
-| FR-30 | T-08 | D-02 | Record applied migrations with checksums in `__SchemaDiffMigrations`. | Must | History table test |
+| FR-28 | T-07 | D-02, D-03, D-04 | Report trigger enabled or disabled state in source and target. | Could | Layered fixture report |
+| FR-29 | T-08 | D-02, D-03 | Save a comparison as `V###__description.sql` with a rollback file. | Should | Naming tests |
+| FR-30 | T-08 | D-02 | Record applied migrations with checksums in `__SchemaDiffMigrations`. | Should | History table test |
 | FR-31 | T-08 | D-02, D-03 | List pending migrations and apply them in version order. | Should | Fixture test |
-| FR-32 | T-08 | D-02, D-03 | Detect drift between migration history and the live schema. | Should | Manual change reported |
+| FR-32 | T-08 | D-02, D-03 | Detect drift between migration history and the live schema. | Could | Manual change reported |
 | FR-33 | T-09 | D-02, D-04 | Execute a script split at GO on one connection. | Must | Execution tests |
-| FR-34 | T-09 | D-02, D-04 | Stream SSMS style messages, with errors showing number, level, state and script line. | Must | SSMS comparison |
+| FR-34 | T-09 | D-02, D-04 | Stream SSMS style messages, with errors showing number, level, state and script line. | Should | SSMS comparison |
 | FR-35 | T-09 | D-02, D-04 | Let the user cancel an execution and roll back the transaction. | Should | Cancel test |
-| FR-36 | T-10 | D-03 | Read named jobs from jobs.json with shared defaults, naming the job in validation errors. | Must | Configuration tests |
-| FR-37 | T-10 | D-03 | Select jobs interactively or by expression (1,3-5,EDWDM, all). | Must | Selector tests |
+| FR-36 | T-10 | D-03 | Read named jobs from jobs.json with shared defaults, naming the job in validation errors. | Should | Configuration tests |
+| FR-37 | T-10 | D-03 | Select jobs interactively or by expression (1,3-5,EDWDM, all). | Should | Selector tests |
 | FR-38 | T-10 | D-03 | Run jobs in parallel under one query limit and print each result when it finishes. | Should | Runner test |
 | FR-39 | T-10 | D-03, D-06 | Exit with 0 (no differences), 1 (differences) or 2 (error). | Must | GitHub Actions job |
 | FR-40 | T-10 | D-03 | Provide compare, script and probe commands with help text. | Must | Help output check |
-| FR-41 | T-11 | D-01, D-03 | Export a snapshot to a compressed file with a version header. | Should | Round trip test |
-| FR-42 | T-11 | D-01, D-03, D-04 | Compare a live database against a snapshot file. | Should | Self compare |
+| FR-41 | T-11 | D-01, D-03 | Export a snapshot to a compressed file with a version header. | Could | Round trip test |
+| FR-42 | T-11 | D-01, D-03, D-04 | Compare a live database against a snapshot file. | Could | Self compare |
 | FR-43 | T-12 | D-03, D-04 | Export results as standalone HTML and JSON reports. | Should | Report tests |
 | FR-44 | T-13 | D-04 | Provide a local web interface with source and target selectors and live progress (Server-Sent Events). | Must | Binding and timing tests |
 | FR-45 | T-13 | D-04 | Show a grouped result tree with checkboxes and side-by-side definitions with difference navigation. | Must | Fixture walk-through |
-| FR-46 | T-13 | D-04 | Provide a risk view, a settings panel and all texts in English and Turkish. | Must | Localization check |
-| FR-47 | T-13 | D-04 | Release session data when the browser tab is closed. | Must | Dispose test |
-| FR-48 | T-14 | D-05 | Produce a plain language summary usable as release notes. | Should | Output test |
-| FR-49 | T-14 | D-05, D-04 | Explain each deployment risk and suggest a mitigation. | Should | Fixture test |
-| FR-50 | T-14 | D-05 | Produce review comments on a deployment script. | Should | Output parsing test |
-| FR-51a | T-14 | D-05 | Send only schema metadata to the AI provider. | Must | Prompt logging test |
-| FR-51b | T-14 | D-05 | Use a local provider by default. | Must | Default settings test |
+| FR-46 | T-13 | D-04 | Provide a risk view, a settings panel and all texts in English and Turkish. | Should | Localization check |
+| FR-47 | T-13 | D-04 | Release session data when the browser tab is closed. | Should | Dispose test |
+| FR-48 | T-14 | D-05 | Produce a plain language summary usable as release notes. | Could | Output test |
+| FR-49 | T-14 | D-05, D-04 | Explain each deployment risk and suggest a mitigation. | Could | Fixture test |
+| FR-50 | T-14 | D-05 | Produce review comments on a deployment script. | Could | Output parsing test |
+| FR-51a | T-14 | D-05 | Send only schema metadata to the AI provider. | Could | Prompt logging test |
+| FR-51b | T-14 | D-05 | Use a local provider by default. | Could | Default settings test |
 | FR-51c | T-14 | D-03, D-04, D-05 | Work fully without AI. | Must | Run with AI disabled |
 | FR-55 | T-16 | D-07 | Come with a README, CLI reference, web guide and configuration samples. | Must | Clean machine walkthrough |
 
 **Functional requirement notes:** Uncertain is never equal (FR-08). Only execution (FR-33) and migration apply
-(FR-31) change a database. Risk rounds to the riskier side (FR-26). FR-52 to FR-54 were removed in v1.1.
+(FR-31) change a database. Risk rounds to the riskier side (FR-26). FR-52 to FR-54 were removed in v1.1. Must is the minimum release (compare,
+safe script, run it, CLI exit codes, web review). If the project falls behind, Could items are dropped first, then Should items.
 
 ### 2.2 Non-functional Requirements
 
