@@ -211,3 +211,31 @@ Dashed elements belong to the optional AI assistant, which is not part of releas
 | 7.0 | Orchestrate CLI jobs | job definitions, selection | job results, exit code | D2 Job configuration | FR-36 to FR-40 / UC-10 |
 | 8.0 | Report | comparison and risk results | HTML and JSON reports | D4 | FR-43 / UC-12 |
 | 9.0 | Explain with AI (optional) | comparison and risk results, AI request | metadata prompt, explanations | D4 | FR-48 to FR-51 / UC-14 |
+
+#### 3.3.3 Level 2 — Generate deployment script
+
+| Field | Description |
+|---|---|
+| **Parent process ID and name** | 5.0 — Generate deployment script |
+| **Related Project Plan subtask** | T-06 / WBS-6.1 to 6.5 |
+| **Related use case(s)** | UC-06 |
+| **Related functional requirement(s)** | FR-18 to FR-24 |
+| **Reason for decomposition** | Ordering and safe mode decide whether a deployment succeeds and whether data is lost. |
+
+![DFD level 2](images/design-spec/dfd-level2.png)
+
+| Subprocess ID | Subprocess name | Input data | Output data | Purpose |
+|---|---|---|---|---|
+| 5.1 | Resolve selection and direction | comparison result, object selection | selected changes | Keep only the objects the user chose, per direction. |
+| 5.2 | Order by dependency | selected changes, reference graph | ordered changes, cycle warning | Create every object after the objects it references. |
+| 5.3 | Write object statements | ordered changes, snapshots | statements | CREATE, ALTER, DROP per object and sub-part. |
+| 5.4 | Apply safe mode | statements, risk findings | kept and excluded statements | Hold back data loss steps unless allowed. |
+| 5.5 | Generate rollback statements | comparison result | inverse statements | Restore the target schema after a deployment. |
+| 5.6 | Assemble transaction scripts | kept statements, inverse statements | deployment and rollback scripts | One XACT_ABORT transaction with a header that lists excluded steps. |
+
+#### DFD Updates from Requirements Analysis
+
+| Diagram / process affected | Change from Requirements Specification | Reason for change | Related requirement or design component |
+|---|---|---|---|
+| Level 1, process 8.0 | Split into 8.0 Report and 9.0 Explain with AI | Report generation and AI explanation are two unrelated functions (review of the Requirements Analysis). | FR-43, FR-48 to FR-51 / CMP-06, CMP-08 |
+| Level 1, D2 Job configuration | jobs.json is only read by 7.0, the CLI `init` command writes the starter file | The user edits the file outside the system, so no flow from the user enters D2 directly. | FR-36 / CMP-06 |
