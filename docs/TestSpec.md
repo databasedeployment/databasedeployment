@@ -484,3 +484,54 @@ three minutes of being stuck, another takes notes.
 Each user then rates two statements from 1 to 5, "I could do this without training" and "the result matched what SSDT
 would show". All three must finish their tasks and both averages must be at least 4. Every problem becomes a GitHub issue linked in
 Section 4.2. Sessions are planned between the release of v1.0.0 and the demo on 26 December.
+
+---
+
+## 4. Test Results
+
+### 4.1 Implementation Summary and Test Coverage
+
+**Build:** release candidate of v1.0.0 on `main`, commit pending  
+**Test environment:** `windows-latest` with SQL Server Express LocalDB and Windows authentication, `ubuntu-latest` with the
+SQL Server 2022 container and a SQL login, .NET 8 SDK from `global.json`, one manual macOS run. Data: fixtures `dev.sql`,
+`prod.sql`, `layers.sql` (DEV and PROD) and the two 10,000 object benchmark databases.  
+**Execution period and tester(s):** pending. CI runs unit and integration tests. Mücahit Günay and Enes Birol Tatlı run
+the black box cases, the other members their Section 3 tests.
+
+Each test ID counts once with its latest status. A UNIT or IT class passes only when all its methods pass on both CI legs.
+An IT class skipped for lack of a server counts as Blocked. Cases of parts not yet merged are planned but not implemented.
+
+| Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
+|---|---:|---:|---:|---:|---:|---:|
+| Integration | 12 | pending | pending | pending | pending | pending |
+| Black box | 48 | pending | pending | pending | pending | pending |
+| Unit | 90 | pending | pending | pending | pending | pending |
+| Additional tests | 17 | pending | pending | pending | pending | pending |
+| **Total** | 167 | pending | pending | pending | pending | pending |
+
+**Coverage method:** Option 1, code coverage measured with a test tool.
+
+#### Option 1: Code Coverage Using a Test Tool
+
+**Tool, version, and command:** coverlet.collector 6.0.4 on the Ubuntu leg with `SCHEMADIFF_TEST_SQL` set. ReportGenerator
+merges the three Cobertura files, so a line covered by any test project counts once.
+
+```bash
+dotnet test SchemaDiff.sln --configuration Release --collect "XPlat Code Coverage" --results-directory TestResults
+reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:coverage -reporttypes:TextSummary
+```
+
+**Metric and scope:** line coverage of `SchemaDiff.Core`, `SchemaDiff.Cli` and `SchemaDiff.Web`. Excluded are the test
+projects (measuring code), `SchemaDiff.AI` (no code in v1.0.0), the `wwwroot` JavaScript (not instrumented by coverlet,
+exercised by the browser check) and the benchmark tool (not shipped).
+
+**Code coverage (%) = covered lines ÷ measurable lines × 100**
+
+| Assembly | Covered lines | Measurable lines | Line coverage |
+|---|---:|---:|---:|
+| `SchemaDiff.Core` | pending | pending | pending |
+| `SchemaDiff.Cli` | pending | pending | pending |
+| `SchemaDiff.Web` | pending | pending | pending |
+| **Total** | pending | pending | pending |
+
+The total is calculated from the summed line counts, not as an average of percentages. NFR-11 targets at least 80% for Core.
