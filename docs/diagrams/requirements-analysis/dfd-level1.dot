@@ -22,7 +22,8 @@ digraph L1 {
   P5 [label="5.0\nGenerate\ndeployment script"];
   P6 [label="6.0\nExecute scripts\nand migrations"];
   P7 [label="7.0\nOrchestrate\nCLI jobs"];
-  P8 [label="8.0\nReport and explain"];
+  P8 [label="8.0\nReport"];
+  P9 [label="9.0\nExplain with AI\n(optional)", style="rounded,dashed"];
 
   node [shape=plaintext, style="", width=0, height=0];
   D1 [label=<<TABLE BORDER="0" CELLSPACING="0" CELLPADDING="4"><TR><TD SIDES="TBL" BORDER="1" COLOR="#1F3A5F">D1</TD><TD SIDES="TB" BORDER="1" COLOR="#1F3A5F">Recent connections</TD></TR></TABLE>>];
@@ -35,7 +36,7 @@ digraph L1 {
   {rank=same; P2; D3; E3a;}
   {rank=same; E2; P7; P3; D2;}
   {rank=same; D4; E1b;}
-  {rank=same; P4; P8; E4;}
+  {rank=same; P4; P8; P9; E4;}
   {rank=same; D5; P5; E1c;}
   {rank=same; E1d; P6;}
 
@@ -55,8 +56,9 @@ digraph L1 {
   D3 -> P2 [label="imported\nsnapshot"];
   P2 -> P3 [label="source and target\nsnapshots"];
 
-  E2 -> P7 [label="job selection,\nreport option"];
+  E2 -> P7 [label="job selection,\nreport option,\ninit request"];
   P7 -> E2 [label="job results,\nexit code"];
+  D2 -> P7 [dir=back, label="starter\njob file"];
   D2 -> P7 [label="job definitions"];
   P7 -> P2 [label="job connection\npairs"];
   P3 -> P7 [label="job comparison\nresults"];
@@ -67,11 +69,14 @@ digraph L1 {
   D4 -> P4 [label="changed tables,\nrow counts"];
   P4 -> E1b [label="risk findings"];
   D4 -> P8 [label="comparison and\nrisk results"];
-  E1b -> P8 [label="report and\nAI requests"];
-  P8 -> E1b [label="reports,\nAI explanations"];
+  E1b -> P8 [label="report request"];
+  E1b -> P9 [style=dashed, label="AI request"];
+  D4 -> P9 [style=dashed, label="comparison and\nrisk results"];
+  P8 -> E1b [label="reports"];
+  P9 -> E1b [style=dashed, label="AI explanations"];
   P8 -> E2 [label="HTML and\nJSON reports"];
-  P8 -> E4 [label="schema metadata\nprompt"];
-  E4 -> P8 [label="structured\nanswer"];
+  P9 -> E4 [style=dashed, label="schema metadata\nprompt"];
+  E4 -> P9 [style=dashed, label="structured\nanswer"];
 
   P4 -> P5 [label="risk findings"];
   D4 -> P5 [label="comparison result\nand snapshots"];

@@ -14,7 +14,7 @@ digraph L0 {
 
   E1 -> P0 [label="connection details, comparison options,\nobject selection, safe mode,\nrun or cancel, report and AI requests"];
   P0 -> E1 [label="server info, database list, progress,\ncomparison result, risk findings,\ndeployment and rollback scripts,\nexecution messages, reports, AI explanations"];
-  E2 -> P0 [label="job selection,\nreport option"];
+  E2 -> P0 [label="job selection,\nreport option,\ninit request"];
   P0 -> E2 [label="job results, exit code,\nHTML and JSON reports"];
   P0 -> E3 [label="connection test, read-only catalog queries,\nscript batches, migration history records"];
   E3 -> P0 [label="server info, catalog rows, row counts,\nserver messages, applied migrations"];

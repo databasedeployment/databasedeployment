@@ -81,7 +81,7 @@ Each requirement completes "The system shall …".
 | FR-37 | T-10 | D-03 | Select jobs interactively or by expression (1,3-5,EDWDM, all). | Should | Selector tests |
 | FR-38 | T-10 | D-03 | Run jobs in parallel under one query limit and print each result when it finishes. | Should | Runner test |
 | FR-39 | T-10 | D-03, D-06 | Exit with 0 (no differences), 1 (differences) or 2 (error). | Must | GitHub Actions job |
-| FR-40 | T-10 | D-03 | Provide compare, script and probe commands with help text. | Must | Help output check |
+| FR-40 | T-10 | D-03 | Provide compare, script, probe and init commands with help text. | Must | Help output check |
 | FR-41 | T-11 | D-01, D-03 | Export a snapshot to a compressed file with a version header. | Could | Round trip test |
 | FR-42 | T-11 | D-01, D-03, D-04 | Compare a live database against a snapshot file. | Could | Self compare |
 | FR-43 | T-12 | D-03, D-04 | Export results as standalone HTML and JSON reports. | Should | Report tests |
@@ -634,8 +634,8 @@ An asterisk marks a repeated entity or store. Names are the same on all levels.
 ![DFD Level 0](images/requirements-analysis/dfd-level0.png)
 
 SchemaDiff is process 0. The user (E1) sends connection details, options, selections and commands and gets
-results, scripts and reports. The CLI user or pipeline (E2) sends a job selection and gets results, an
-exit code and reports. SQL Server (E3) answers catalog queries, runs batches and keeps the migration history. The
+results, scripts and reports. The CLI user or pipeline (E2) sends a job selection or an init request and
+gets results, an exit code and reports. SQL Server (E3) answers catalog queries, runs batches and keeps the migration history. The
 AI provider (E4) turns a metadata prompt into a structured answer.
 
 #### 5.3.2 Level 1
@@ -645,8 +645,9 @@ AI provider (E4) turns a metadata prompt into a structured answer.
 1.0 tests connections and keeps D1 Recent connections. 2.0 reads the catalog, exports or imports D3 Snapshot files
 and passes both snapshots to 3.0, which stores the result in D4 Comparison sessions. 4.0 classifies table changes
 from D4. 5.0 builds the script from D4, the risk findings and the user's selection, and writes migration pairs to
-D5. 6.0 runs scripts and pending migrations on E3. 7.0 reads jobs from D2 Job configuration, which the user edits
-outside the tool, and drives 2.0 and 3.0. 8.0 produces reports and AI explanations. Every Level 0 flow appears here.
+D5. 6.0 runs scripts and pending migrations on E3. 7.0 writes a starter D2 Job configuration on an init request,
+later reads the jobs from it and drives 2.0 and 3.0. Only processes read or write stores. 8.0 produces reports. 9.0
+explains results with AI and is optional, so it is dashed. Every Level 0 flow appears here.
 
 #### 5.3.3 Level 2: Process 5.0 Generate deployment script
 
