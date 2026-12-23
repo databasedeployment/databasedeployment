@@ -98,3 +98,16 @@ operating system, and each has one design decision:
 | Build and release | CI job | CI job | Local check | CI runs on windows-latest and ubuntu-latest. Integration tests on Ubuntu use a SQL Server service container. The CLI and the web app are published as self-contained builds for win-x64, linux-x64 and osx-arm64. |
 
 The web back end binds to 127.0.0.1 on every platform, and file paths use the per-user application data folder of each system.
+
+## 3. Low Level Design
+
+### 3.1 Class Diagrams
+
+![Core class diagram](images/design-spec/class.png)
+
+A `DatabaseSnapshot` holds one `ObjectSnapshot` per object, keyed by `ObjectKey` (kind, schema, name). Each object has a
+hash and a map of sub-part hashes (columns, indexes, constraints, body). `SchemaComparer.Compare` matches the two snapshots by key
+and returns a `CompareResult` with one `ObjectDiff` per difference. An object flagged `Incomparable` on either side becomes
+`Indeterminate` before the hashes are compared, so an unreadable object is never reported as equal (NFR-08).
+`TableScriptGenerator` reads a `CompareResult` and returns the script together with the data loss steps (`GatedAction`) that the
+risk analyzer and safe mode use. `ScriptExecutor` fills an `ExecutionRun` with messages that the web interface streams.
