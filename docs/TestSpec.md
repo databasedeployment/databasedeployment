@@ -555,3 +555,39 @@ component share a row with their method count, and every failed or skipped class
 **Summary of failures and outstanding risks:** pending
 
 BB-40 (UC-14) is Not run because the AI assistant is out of scope for v1.0.0, which does not limit the released features.
+
+### 4.3 Additional Test Results
+
+Each additional test is compared with its criterion from Section 3. The run ID points to Section 4.2, and the tests are
+counted once, in the "Additional tests" row of Section 4.1.
+
+| Test ID | Criterion | Result (run ID, measured value, status) |
+|---|---|---|
+| SEC-01 | No plain text password | pending |
+| SEC-02 | Only `127.0.0.1` bound | pending |
+| SEC-03 | Only SELECT during extraction | pending |
+| SEC-04 | Exact names, file in folder | pending |
+| SEC-05 | Refused, no password returned | pending |
+| SEC-06 | No high or critical finding | pending |
+| PERF-01 | Median at most 30 s | pending |
+| PERF-02 | 5 times faster than DacFx | pending |
+| PERF-03 | First progress event within 1 s | pending |
+| PERF-04 | Within 30 s | pending |
+| LOAD-01 | At most 16 queries at once | pending |
+| LOAD-02 | Correct, abandoned swept | pending |
+| LOAD-03 | Failure isolated | pending |
+| LOAD-04 | Completes or rolls back | pending |
+| UAT-01 | Tasks done alone | pending |
+| UAT-02 | Tasks done alone | pending |
+| UAT-03 | Tasks done alone, ratings at least 4 | pending |
+
+**Interpretation and next steps:**  
+_Pending, filled in after the test run._
+
+The release decision follows the completion criteria of Section 2.1. A failed Must case, a failed security test or a missed
+NFR-04 or NFR-05 target blocks the release until fixed and retested. A failed Should case or a usability finding becomes an
+issue and is fixed before the demo or listed in the release notes as a known limitation, together with every Blocked or Not
+run test.
+
+BB-40 and FR-48 to FR-51 run only if the optional AI assistant is built. A run on SQL Server 2016 and Azure SQL would close
+the NFR-12 gap of Section 2.2.
