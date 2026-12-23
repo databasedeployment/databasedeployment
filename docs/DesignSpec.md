@@ -146,3 +146,23 @@ The browser starts a run and gets a run id back at once. Both sides are extracte
 compared. Progress events (`extracting`, `building`, `comparing`, `done`) and the final `result` event reach the browser over SSE.
 Closing the tab sends `dispose`, which cancels a running comparison and frees the session. On the fixture databases this run
 takes about 140 ms and returns the five documented differences.
+
+#### 3.2.3 UC-06 / UC-10 — Generate a deployment script from the CLI
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-06, UC-10 |
+| **Use case name** | Generate a deployment script / Run comparison jobs from the CLI |
+| **Related Project Plan task(s)** | T-06, T-10 / WBS-6.1, 6.2, 10.1 |
+| **Related functional requirement(s)** | FR-18 to FR-22, FR-36 to FR-40 |
+| **Actor(s)** | UT-01 Database Developer, UT-05 CI/CD pipeline |
+| **Participating components** | CMP-04, CMP-05, CMP-06 |
+| **Pre-condition(s)** | A jobs.json file defines at least one job. |
+| **Post-condition(s)** | The script file is written, data loss steps are listed, the exit code reports the outcome. |
+
+![Script sequence](images/design-spec/seq-script.png)
+
+`JobSelector` resolves expressions such as `1,3-5` or job names. Without a selection and without a terminal the CLI stops with
+exit code 2 instead of waiting. The generator writes foreign key drops first, then per table the index and constraint drops,
+column changes and creates, and foreign key adds last. New tables follow the reference order from `DependencyOrder`. A cycle
+keeps the input order and puts a warning in the script header (FR-18).
