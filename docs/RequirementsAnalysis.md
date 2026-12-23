@@ -52,12 +52,14 @@ Each requirement completes "The system shall …".
 | FR-10 | T-02 | D-01, D-03 | Provide a coverage probe that shows which object classes are readable. | Should | Low privilege test |
 | FR-11 | T-03 | D-01 | Normalize module bodies on the token stream (whitespace, comments, semicolons, casing, quoting), never changing string literals. | Must | Golden files |
 | FR-12 | T-03 | D-01 | Compute XxHash128 hashes per object and per sub-part. | Must | Hash tests |
-| FR-13 | T-03 | D-01, D-04 | Apply the chosen comparison options (column order, collation, identity, index options, system named constraints, name casing). | Must | Option tests |
+| FR-13a | T-03 | D-01 | Ignore differences that only come from formatting and system generated names (system named constraints, name casing). | Must | Golden files, naming tests |
+| FR-13b | T-03 | D-01, D-04 | Let the user switch the other comparison options (column order, collation, identity, index options). | Must | Option tests |
 | FR-14 | T-04 | D-01 | Classify every object as added, removed, changed, equal or indeterminate by hash. | Must | End-to-end fixture test |
 | FR-15 | T-04 | D-01, D-04 | Show the changed sub-parts of an object as a change tree. | Must | Change tree tests |
 | FR-16 | T-04 | D-01 | Compare every object kind in the charter scope and report kinds it cannot script. | Must | Coverage matrix test |
 | FR-17 | T-05 | D-01 | Report removed and added objects with identical structure as rename candidates, without sp_rename. | Should | Rename tests |
-| FR-18 | T-06 | D-02 | Order the script by dependency (types, tables, modules, security, permissions, settings), keeping cycles in input order with a warning. | Must | Ordering tests |
+| FR-18a | T-06 | D-02 | Order the script by dependency (types, tables, modules, security, permissions, settings). | Must | Ordering tests |
+| FR-18b | T-06 | D-02 | Keep a dependency cycle in input order and warn about it. | Must | Cycle test |
 | FR-19 | T-06 | D-02 | Turn CREATE of an existing module into ALTER at token level. | Must | Token level tests |
 | FR-20 | T-06 | D-02 | Wrap the script in one transaction with XACT_ABORT ON. | Must | Fault injection |
 | FR-21 | T-06 | D-02, D-04 | Run in safe mode by default, leaving data loss steps out and listing them. | Must | Column drop test |
@@ -90,7 +92,9 @@ Each requirement completes "The system shall …".
 | FR-48 | T-14 | D-05 | Produce a plain language summary usable as release notes. | Should | Output test |
 | FR-49 | T-14 | D-05, D-04 | Explain each deployment risk and suggest a mitigation. | Should | Fixture test |
 | FR-50 | T-14 | D-05 | Produce review comments on a deployment script. | Should | Output parsing test |
-| FR-51 | T-14 | D-05 | Send only schema metadata to the AI provider, local by default, and work fully without AI. | Must | Prompt logging test |
+| FR-51a | T-14 | D-05 | Send only schema metadata to the AI provider. | Must | Prompt logging test |
+| FR-51b | T-14 | D-05 | Use a local provider by default. | Must | Default settings test |
+| FR-51c | T-14 | D-03, D-04, D-05 | Work fully without AI. | Must | Run with AI disabled |
 | FR-55 | T-16 | D-07 | Come with a README, CLI reference, web guide and configuration samples. | Must | Clean machine walkthrough |
 
 **Functional requirement notes:** Uncertain is never equal (FR-08). Only execution (FR-33) and migration apply
@@ -102,7 +106,7 @@ Targets are those agreed in Project Plan Section 1.4.
 
 | Requirement ID | Quality attribute | Non-functional requirement: the system shall … | Applies to | Verification / measurement |
 |------|-------|----------------------------|---------|-----------|
-| NFR-01 | Security | Keep passwords DPAPI protected and out of logs, reports, prompts and responses. | FR-05, FR-43, FR-51 | Secret scan |
+| NFR-01 | Security | Keep passwords DPAPI protected and out of logs, reports, prompts and responses. | FR-05, FR-43, FR-51a | Secret scan |
 | NFR-02 | Security | Only read the catalog, except for execution and migration apply. | FR-06, FR-31, FR-33 | Query safety tests |
 | NFR-03 | Security | Bind the web backend to 127.0.0.1 only. | FR-44 | Listen address test |
 | NFR-04 | Performance | Compare two 10,000+ object databases within 30 s on a local network and at least 5× faster than DacFx. | FR-06, FR-14 | Benchmark (WBS-15.5) |
@@ -115,7 +119,7 @@ Targets are those agreed in Project Plan Section 1.4.
 | NFR-11 | Maintainability | Keep Core, CLI, Web and AI separate on the WBS-2.1 contracts, with 80% Core coverage. | Whole system | CI coverage report |
 | NFR-12 | Compatibility | Support SQL Server 2016+ and Azure SQL, degrading optional queries on older versions. | FR-06, FR-07 | Version test runs |
 | NFR-13 | Portability | Run CLI and Core on Windows, macOS and Linux with .NET 8, degrading Windows-only features. | D-01, D-03 | Windows CI, macOS runs |
-| NFR-14 | Privacy | Keep AI optional, local by default and limited to schema metadata. | FR-48 to FR-51 | Prompt logging test |
+| NFR-14 | Privacy | Keep AI optional, local by default and limited to schema metadata. | FR-48 to FR-51c | Prompt logging test |
 
 **Notes:** "Local network" means one data center. The 30 s target excludes script generation and AI. The full
 feature set needs Windows 10+ and a current browser.
@@ -132,7 +136,7 @@ feature set needs Windows 10+ and a current browser.
 | UT-04 | Release Manager | Plans and documents releases. | Release notes, reports, pending migrations, drift. | FR-31, FR-32, FR-43, FR-48 |
 | UT-05 | CI/CD pipeline (external) | Runs the CLI in automated jobs. | React to exit codes, publish reports. | FR-36 to FR-40, FR-43 |
 | UT-06 | SQL Server (external) | Source, target and execution target. | Answer catalog queries, run scripts, keep history. | FR-06 to FR-10, FR-30, FR-33 |
-| UT-07 | AI provider (external) | Local Ollama by default, optionally OpenAI-compatible. | Turn metadata into explanations. | FR-48 to FR-51 |
+| UT-07 | AI provider (external) | Local Ollama by default, optionally OpenAI-compatible. | Turn metadata into explanations. | FR-48 to FR-51c |
 
 **Access or role distinctions:** There are no accounts. Comparison needs VIEW DEFINITION (VIEW DATABASE STATE for
 row counts), execution and migrations need DDL rights, so the DBA runs them. Snapshots (FR-42) serve developers
@@ -160,7 +164,7 @@ connections and compares. The tree shows four changed procedures and a new colum
 **SC-03 Nightly warehouse comparison** (P-03, FR-36 to FR-40, FR-43). A nightly pipeline runs one jobs.json job per
 layer. Exit code 1 attaches the HTML report and names the layer.
 
-**SC-04 Deploying selected changes** (P-02, FR-18 to FR-22, FR-33 to FR-35). Murat runs the script for approved
+**SC-04 Deploying selected changes** (P-02, FR-18a to FR-22, FR-33 to FR-35). Murat runs the script for approved
 objects. A batch fails at line 214, the transaction rolls back and he fixes the grant.
 
 **SC-05 Preparing release notes** (P-04, FR-43, FR-48, FR-49). Selin attaches the assistant's summary and the HTML
@@ -195,12 +199,12 @@ Technical activities have a short note instead of a story.
 | US-07 | SC-02 | WBS-2.4 | As a DBA, I want unreadable objects reported as uncertain. | FR-07, FR-08, FR-10 |
 | US-08 | SC-01 | WBS-3.1 | As a developer, I want formatting and comment changes ignored. | FR-11 |
 | US-09 | SC-01 | WBS-3.2 | Technical: object and part hashing behind FR-14 and FR-15. | FR-12 |
-| US-10 | SC-01 | WBS-4.1 | As a developer, I want every object classified. | FR-13, FR-14 |
+| US-10 | SC-01 | WBS-4.1 | As a developer, I want every object classified. | FR-13a, FR-14 |
 | US-11 | SC-01 | WBS-4.2 | As a developer, I want to drill down to changed columns and indexes. | FR-15 |
 | US-12 | SC-02 | WBS-4.3 | As a DBA, I want every object kind compared. | FR-16 |
 | US-13 | SC-08 | WBS-5.1 | As a BI developer, I want rename candidates to avoid dropping data. | FR-17 |
-| US-14 | SC-04 | WBS-6.1 | As a DBA, I want scripts in dependency order. | FR-18 |
-| US-15 | SC-04 | WBS-6.2 | As a DBA, I want table, index, constraint and type changes scripted. | FR-18, FR-22 |
+| US-14 | SC-04 | WBS-6.1 | As a DBA, I want scripts in dependency order. | FR-18a, FR-18b |
+| US-15 | SC-04 | WBS-6.2 | As a DBA, I want table, index, constraint and type changes scripted. | FR-18a, FR-22 |
 | US-16 | SC-04 | WBS-6.3 | As a developer, I want modules and security scripted with ALTER. | FR-19 |
 | US-17 | SC-04 | WBS-6.4 | As a DBA, I want one transaction, safe mode and only selected objects. | FR-20 to FR-22 |
 | US-18 | SC-04 | WBS-6.5 | As a DBA, I want rollback and per object direction. | FR-23, FR-24 |
@@ -216,8 +220,8 @@ Technical activities have a short note instead of a story.
 | US-28 | SC-05 | WBS-12.1 | As a release manager, I want HTML and JSON reports. | FR-43 |
 | US-29 | SC-01 | WBS-13.1 | As a developer, I want live progress in the browser. | FR-44, FR-47 |
 | US-30 | SC-01 | WBS-13.2 | As a developer, I want a grouped tree and side-by-side view as in SSDT. | FR-45 |
-| US-31 | SC-02 | WBS-13.3 | As a DBA, I want a risk view, settings and my language. | FR-13, FR-46 |
-| US-32 | SC-05 | WBS-14.1 | As a release manager, I want a local model and a tool usable without AI. | FR-51 |
+| US-31 | SC-02 | WBS-13.3 | As a DBA, I want a risk view, settings and my language. | FR-13b, FR-46 |
+| US-32 | SC-05 | WBS-14.1 | As a release manager, I want a local model and a tool usable without AI. | FR-51b, FR-51c |
 | US-33 | SC-05 | WBS-14.2 | As a release manager, I want release notes, risk explanations and review comments. | FR-48 to FR-50 |
 | US-34 | SC-09 | WBS-15.1 | Technical: repository, solution and CI. | NFR-11 |
 | US-35 | SC-09 | WBS-15.2 | Technical: fixture databases with documented differences. | FR-14 |
@@ -306,10 +310,10 @@ T-16, UC-16. T-15 is technical and has no use case.
 |-----|----------|------|------|
 | T-01 | FR-01 to FR-05 | UC-01 | SC-01 |
 | T-02 | FR-06 to FR-10 | UC-02 | SC-01, SC-02 |
-| T-03 | FR-11 to FR-13 | UC-03 | SC-01 |
+| T-03 | FR-11 to FR-13b | UC-03 | SC-01 |
 | T-04 | FR-14 to FR-16 | UC-04 | SC-01 |
 | T-05 | FR-17 | UC-05 | SC-08 |
-| T-06 | FR-18 to FR-24 | UC-06 | SC-04 |
+| T-06 | FR-18a to FR-24 | UC-06 | SC-04 |
 | T-07 | FR-25 to FR-28 | UC-07 | SC-02 |
 | T-08 | FR-29 to FR-32 | UC-08, UC-15 | SC-06 |
 | T-09 | FR-33 to FR-35 | UC-09 | SC-04 |
@@ -317,7 +321,7 @@ T-16, UC-16. T-15 is technical and has no use case.
 | T-11 | FR-41, FR-42 | UC-11, UC-17 | SC-07 |
 | T-12 | FR-43 | UC-12 | SC-03, SC-05 |
 | T-13 | FR-44 to FR-47 | UC-13 | SC-01 |
-| T-14 | FR-48 to FR-51 | UC-14 | SC-05 |
+| T-14 | FR-48 to FR-51c | UC-14 | SC-05 |
 | T-15 | none (technical, see NFR-04, NFR-11) | none | SC-09 |
 | T-16 | FR-55 | UC-16 | SC-10 |
 
@@ -346,7 +350,7 @@ the extraction report.
 
 #### 3.4.4 UC-03 Configure comparison options
 
-**Actors:** UT-01. **Task:** T-03. **Requirements:** FR-11 to FR-13  
+**Actors:** UT-01. **Task:** T-03. **Requirements:** FR-11 to FR-13b  
 **Goal:** decide which differences count. **Pre:** settings open or CLI options given.  
 **Main flow:** 1. User opens the settings. 2. System shows the defaults. 3. User changes options. 4. System saves
 them for the next comparisons.  
@@ -377,14 +381,14 @@ candidates. 3. User checks both definitions and writes any sp_rename outside the
 
 #### 3.4.7 UC-06 Generate a deployment script
 
-**Actors:** UT-01, UT-02. **Task:** T-06. **Requirements:** FR-18 to FR-24  
+**Actors:** UT-01, UT-02. **Task:** T-06. **Requirements:** FR-18a to FR-24  
 **Goal:** a script for selected objects. **Pre:** differences exist.  
 **Main flow:** 1. User selects objects and requests the script. 2. System runs UC-07 and orders objects by
 dependency. 3. System writes the statements, leaving data loss out in safe mode. 4. System wraps them in one
 XACT_ABORT transaction and lists excluded steps.  
 **Alternatives:** A1 (1) safe mode off includes marked data loss steps. A2 (4) a rollback script is added. A3 (1)
 direction is set per object.  
-**Errors:** E1 (2) a cycle keeps input order with a warning. E2 (3) unscriptable objects are listed as skipped.  
+**Errors:** E1 (2) a cycle keeps input order with a warning (FR-18b). E2 (3) unscriptable objects are listed as skipped.  
 **Post:** only selected objects appear, in a safe order.
 
 #### 3.4.8 UC-07 Analyze deployment risk
@@ -462,14 +466,14 @@ the grouped tree with checkboxes. 4. User selects an object and the system shows
 
 #### 3.4.15 UC-14 Get AI explanations
 
-**Actors:** UT-04, UT-02, UT-07. **Task:** T-14. **Requirements:** FR-48 to FR-51  
+**Actors:** UT-04, UT-02, UT-07. **Task:** T-14. **Requirements:** FR-48 to FR-51c  
 **Goal:** plain language explanations. **Pre:** the assistant is enabled.  
 **Main flow:** 1. User asks for release notes, risk explanations or a script review. 2. System builds a prompt from
 metadata only. 3. System sends it to the provider, local by default. 4. System shows the parsed answer.  
 **Alternatives:** A1 (3) a configured OpenAI-compatible provider is used instead.  
-**Errors:** E1 (3) an unavailable provider is reported and all else works. E2 (4) unparsable text is shown as
+**Errors:** E1 (3) an unavailable provider is reported and all else works (FR-51c). E2 (4) unparsable text is shown as
 unstructured.  
-**Post:** no row data left the machine.
+**Post:** no row data left the machine (FR-51a).
 
 #### 3.4.16 UC-15 Apply pending migrations
 
@@ -515,9 +519,9 @@ web interface, which mirrors SSDT Schema Compare (NFR-06). Names are fixture exa
 | UI-03 | Comparison progress | US-05, US-06, US-29 | SSE backend WBS-13.1, extraction runner WBS-2.3 | FR-09, FR-44, NFR-05, UC-02 |
 | UI-04 | Result tree and definitions | US-10, US-11, US-13, US-30 | Compare view WBS-13.2, diff engine WBS-4.1, WBS-4.2, renames WBS-5.1 | FR-14, FR-15, FR-17, FR-45, UC-04, UC-05, UC-13 |
 | UI-05 | Deployment risk view | US-19, US-20, US-31 | Risk view WBS-13.3, analyzer WBS-7.1, triggers WBS-7.2 | FR-25 to FR-28, UC-07 |
-| UI-06 | Generated script | US-14, US-17, US-18, US-21 | Safe mode WBS-6.4, rollback WBS-6.5, migrations WBS-8.1 | FR-18 to FR-24, FR-29, UC-06, UC-08 |
+| UI-06 | Generated script | US-14, US-17, US-18, US-21 | Safe mode WBS-6.4, rollback WBS-6.5, migrations WBS-8.1 | FR-18a to FR-24, FR-29, UC-06, UC-08 |
 | UI-07 | Execution messages | US-23, US-24 | Execution UI WBS-9.2, engine WBS-9.1 | FR-33 to FR-35, UC-09 |
-| UI-08 | Comparison options and language | US-08, US-31 | Settings WBS-13.3, normalizer WBS-3.1 | FR-11, FR-13, FR-46, UC-03 |
+| UI-08 | Comparison options and language | US-08, US-31 | Settings WBS-13.3, normalizer WBS-3.1 | FR-11, FR-13a, FR-13b, FR-46, UC-03 |
 
 ### 4.1 UI-01 Connect dialog
 
@@ -577,8 +581,8 @@ run (FR-35). The example shows a failed batch with number, level, state and line
 
 ![UI-08 Comparison options and language](images/requirements-analysis/ui-08-settings.png)
 
-Opened with Options. The grouped check boxes set normalization and comparison options (FR-11, FR-13) and the
-script behavior. Here the user also ignores column order and collation (UC-03). OK saves the options for the next
+Opened with Options. The grouped check boxes set normalization and comparison options (FR-11, FR-13a) and the
+script behavior. Here the user also ignores column order and collation (FR-13b, UC-03). OK saves the options for the next
 comparisons and the language choice switches every text (FR-46).
 
 <!-- pagebreak -->
@@ -615,7 +619,7 @@ into one logical model.
 | jobs.json, recent.json | UTF-8 JSON | Easy to edit and review | Comments and trailing commas allowed, job names unique, passwords only as DPAPI blobs |
 | Snapshot file | Compressed JSON with a version header | Small files that can be shared | Unsupported versions refused (UC-17) |
 | Reports | Standalone HTML and JSON | HTML for people, JSON for tools | HTML works offline, counts match JSON (FR-43) |
-| AI provider | JSON prompts with structured output | Parsable answers | Metadata only, never row data (FR-51) |
+| AI provider | JSON prompts with structured output | Parsable answers | Metadata only, never row data (FR-51a) |
 
 Versioned formats let the CLI, the web interface and later releases read the same files.
 
