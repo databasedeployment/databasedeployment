@@ -84,3 +84,17 @@ entry point for a comparison, so the CLI and the web interface compare in exactl
 | Execution | `ScriptBatches`, `ScriptExecutor`, `ExecutionRun` | GO splitting, batch execution, messages with script line numbers. |
 | Jobs | `JobConfiguration`, `JobSelector` | jobs.json loading and selection expressions. |
 | Web | `CompareService`, endpoints in `Program` | Background runs, SSE, session store with idle timeout and dispose. |
+
+### 2.3 Platform Design
+
+The comparison, scripting and execution logic is plain .NET 8 and the same on every platform. Four points depend on the
+operating system, and each has one design decision:
+
+| Concern | Windows | Linux | macOS | Design |
+|---|---|---|---|---|
+| Saved passwords | DPAPI | libsecret (Secret Service) | Keychain | `ISecretProtector` (already in `Connections/SecretProtector.cs`) with one implementation per platform, chosen at start. If no store is available the password is not saved and is asked every time. |
+| Authentication | Windows Authentication, SQL login | SQL login, Kerberos | SQL login, Kerberos | The connect dialog offers only the methods the platform supports. jobs.json samples show both forms. |
+| Test database | LocalDB or SQL Server | SQL Server container | SQL Server container | The same fixture scripts run on all three, `tests/fixtures/README.md` lists the commands. |
+| Build and release | CI job | CI job | Local check | CI runs on windows-latest and ubuntu-latest. Integration tests on Ubuntu use a SQL Server service container. The CLI and the web app are published as self-contained builds for win-x64, linux-x64 and osx-arm64. |
+
+The web back end binds to 127.0.0.1 on every platform, and file paths use the per-user application data folder of each system.
