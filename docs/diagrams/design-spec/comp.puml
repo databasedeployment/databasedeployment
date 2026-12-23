@@ -1,0 +1,70 @@
+@startuml
+!include style.iuml
+package "SchemaDiff.Web" as W {
+  [Program (endpoints)] as WP
+  [CompareService] as CS
+  [ConnectionMapping] as CM
+}
+package "SchemaDiff.Cli" as C {
+  [Program (commands)] as CP
+}
+package "SchemaDiff.AI" as A {
+  [AiAssistant] as AA
+}
+package "SchemaDiff.Core" {
+  package Connections {
+  [SqlConnectionInfo] as SCI
+    [SqlServerExplorer] as SSE
+    [RecentConnections] as RC
+}
+  package Extraction {
+  [CatalogExtractor] as CE
+    [SnapshotBuilder] as SB
+    [ExtractionGate] as EG
+    [PermissionCheck] as PC
+}
+  package Normalization {
+  [TSqlNormalizer] as TN
+}
+  package Hashing {
+  [Hash / PartHasher] as H
+}
+  package Diff {
+  [SchemaComparer] as SC
+}
+  package Scripting {
+  [TableScriptGenerator] as TSG
+    [TypeScriptGenerator] as TYG
+    [DependencyOrder] as DO
+}
+  package Execution {
+  [ScriptExecutor] as SX
+}
+  package Jobs {
+  [JobConfiguration / JobSelector] as JS
+}
+  [SchemaDiffService] as SDS
+  package Model {
+  [DatabaseSnapshot / ObjectSnapshot / CompareResult] as MOD
+}
+}
+WP --> CS
+CS --> SDS
+WP --> CM
+CM --> SCI
+CP --> JS
+CP --> SDS
+CP --> TSG
+AA ..> MOD
+SDS --> CE
+CE --> EG
+CE --> PC
+CE --> SB
+SB --> TN
+SB --> H
+SDS --> SC
+TSG --> DO
+TYG --> DO
+SX ..> SCI
+SC ..> MOD
+@enduml

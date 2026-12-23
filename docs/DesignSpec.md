@@ -63,3 +63,24 @@ reachable from the network.
 | Platform secret store | DPAPI (Windows), Keychain (macOS), libsecret (Linux) | Encrypts saved passwords for the current user. |
 | Ollama or an OpenAI compatible endpoint (optional) | Microsoft.Extensions.AI | Optional language model, only with CMP-08. Receives schema metadata, never row data. |
 | CI/CD pipeline | Process exit code, report files | Runs the CLI and reacts to the exit code. |
+
+### 2.2 Component (Package) Diagram
+
+![Component diagram](images/design-spec/comp.png)
+
+The solution has four projects. `SchemaDiff.Core` holds all logic and has no dependency on the front ends. `SchemaDiff.Cli` and
+`SchemaDiff.Web` depend only on Core, and `SchemaDiff.AI` reads the Core model. Inside Core, `SchemaDiffService` is the single
+entry point for a comparison, so the CLI and the web interface compare in exactly the same way.
+
+#### Component and Service Responsibilities
+
+| Package | Main classes | Provided service |
+|---|---|---|
+| Connections | `SqlConnectionInfo`, `SqlServerExplorer`, `RecentConnections` | Connection strings, connection test with server name, version and login, database list, recent connections. |
+| Extraction | `CatalogExtractor`, `ExtractionGate`, `PermissionCheck`, `SnapshotBuilder`, `CoverageProbe` | Parallel catalog reading, permission checks, snapshot building, coverage report. |
+| Normalization, Hashing | `TSqlNormalizer`, `Hash`, `PartHasher` | Canonical module text, object and sub-part hashes. |
+| Diff | `SchemaComparer` | Comparison result with changed parts. |
+| Scripting | `DependencyOrder`, `TableScriptGenerator`, `TypeScriptGenerator`, `StatisticsScript`, `SqlName` | Ordered deployment script, data loss list, skipped objects. |
+| Execution | `ScriptBatches`, `ScriptExecutor`, `ExecutionRun` | GO splitting, batch execution, messages with script line numbers. |
+| Jobs | `JobConfiguration`, `JobSelector` | jobs.json loading and selection expressions. |
+| Web | `CompareService`, endpoints in `Program` | Background runs, SSE, session store with idle timeout and dispose. |
