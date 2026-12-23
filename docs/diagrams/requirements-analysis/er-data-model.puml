@@ -24,7 +24,7 @@ entity "CONNECTION_PROFILE\n(recent.json)" as conn {
   encrypt : bool
   trust_server_certificate : bool
   last_used : datetime
-  protected_password : DPAPI blob (nullable)
+  protected_password : secret store entry (nullable)
 }
 
 entity "JOB_CONFIGURATION\n(jobs.json)" as cfg {

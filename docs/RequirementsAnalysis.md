@@ -44,7 +44,7 @@ Each requirement completes "The system shall …".
 | FR-02 | T-01 | D-01, D-04 | Test a connection and show server, version, edition and login, or the first error line. | Must | Unit and API tests |
 | FR-03 | T-01 | D-01, D-04 | List the online user databases the login can access. | Must | Fixture test |
 | FR-04 | T-01 | D-04 | Keep the 20 most recent connections and let the user reuse or forget each. | Should | Unit tests |
-| FR-05 | T-01 | D-01, D-04 | Store a password only on request, DPAPI protected, and never return it to the browser. | Must | File scan, API test |
+| FR-05 | T-01 | D-01, D-04 | Store a password only on request, in the platform secret store, and never return it to the browser. | Must | File scan, API test |
 | FR-06 | T-02 | D-01 | Read the schema with one read-only query per object class, in parallel under a global limit. | Must | Query and gate tests |
 | FR-07 | T-02 | D-01 | Continue when an optional query fails and name it in the extraction report. | Must | Fault injection test |
 | FR-08 | T-02 | D-01 | Report modules as uncertain, never equal, when VIEW DEFINITION is missing. | Must | Low privilege fixture |
@@ -107,7 +107,7 @@ Targets are those agreed in Project Plan Section 1.4.
 
 | Requirement ID | Quality attribute | Non-functional requirement: the system shall … | Applies to | Verification / measurement |
 |------|-------|----------------------------|---------|-----------|
-| NFR-01 | Security | Keep passwords DPAPI protected and out of logs, reports, prompts and responses. | FR-05, FR-43, FR-51a | Secret scan |
+| NFR-01 | Security | Keep passwords in the platform secret store and out of logs, reports, prompts and responses. | FR-05, FR-43, FR-51a | Secret scan |
 | NFR-02 | Security | Only read the catalog, except for execution and migration apply. | FR-06, FR-31, FR-33 | Query safety tests |
 | NFR-03 | Security | Bind the web backend to 127.0.0.1 only. | FR-44 | Listen address test |
 | NFR-04 | Performance | Compare two 10,000+ object databases within 30 s on a local network and at least 5× faster than DacFx. | FR-06, FR-14 | Benchmark (WBS-15.5) |
@@ -119,11 +119,11 @@ Targets are those agreed in Project Plan Section 1.4.
 | NFR-10 | Reliability | Report failed queries and lost connections clearly and keep other CLI jobs running. | FR-07, FR-38 | Fault injection tests |
 | NFR-11 | Maintainability | Keep Core, CLI, Web and AI separate on the WBS-2.1 contracts, with 80% Core coverage. | Whole system | CI coverage report |
 | NFR-12 | Compatibility | Support SQL Server 2016+ and Azure SQL, degrading optional queries on older versions. | FR-06, FR-07 | Version test runs |
-| NFR-13 | Portability | Run CLI and Core on Windows, macOS and Linux with .NET 8, degrading Windows-only features. | D-01, D-03 | Windows CI, macOS runs |
+| NFR-13 | Portability | Run on Windows, Linux and macOS with .NET 8, saving passwords with DPAPI, the macOS keychain or the Linux Secret Service, and offering Windows Authentication only on Windows. | D-01, D-03, D-04 | CI on Windows and Linux, macOS runs |
 | NFR-14 | Privacy | Keep AI optional, local by default and limited to schema metadata. | FR-48 to FR-51c | Prompt logging test |
 
-**Notes:** "Local network" means one data center. The 30 s target excludes script generation and AI. The full
-feature set needs Windows 10+ and a current browser.
+**Notes:** "Local network" means one data center. The 30 s target excludes script generation and AI. A current browser is
+needed. LocalDB is only the Windows CI test server, the Linux CI uses a SQL Server 2022 container.
 
 ## 3. Use Cases
 
@@ -332,10 +332,10 @@ All sixteen tasks are covered. In the use cases, A marks alternatives, E errors,
 
 **Actors:** UT-01, UT-02, UT-06. **Task:** T-01. **Requirements:** FR-01 to FR-05  
 **Goal:** a working connection. **Pre:** the user knows server and credentials.  
-**Main flow:** 1. User enters server and credentials and tests. 2. System shows server details and databases. 3. User picks a database. 4. System saves the entry, protecting the password with DPAPI if asked.  
+**Main flow:** 1. User enters server and credentials and tests. 2. System shows server details and databases. 3. User picks a database. 4. System saves the entry, keeping the password in the platform secret store if asked.  
 **Alternatives:** A1 (1) a recent entry fills the fields and its password stays on the server. A2 (1) forgetting
 an entry deletes it.  
-**Errors:** E1 (2) the first error line is shown. E2 (4) without DPAPI no password is stored.  
+**Errors:** E1 (2) the first error line is shown. E2 (4) without a secret store no password is stored.  
 **Post:** no password exists in plain text.
 
 #### 3.4.3 UC-02 Extract a schema
@@ -597,8 +597,8 @@ into one logical model.
 
 ![ER diagram of the SchemaDiff data model](images/requirements-analysis/er-data-model.png)
 
-- **CONNECTION_PROFILE** (recent.json, at most 20) stores the fields of FR-01. `protected_password` is a DPAPI
-  blob, empty unless requested (FR-05).
+- **CONNECTION_PROFILE** (recent.json, at most 20) stores the fields of FR-01. `protected_password` points to the
+  platform secret store, empty unless requested (FR-05).
 - **JOB_CONFIGURATION** and **JOB_DEFINITION** (jobs.json) hold defaults and one or more uniquely named jobs (FR-36).
 - **DATABASE_SNAPSHOT** is one extracted schema with options, failed queries and warnings, read through zero or
   one profile (CLI jobs use connection strings). **OBJECT_SNAPSHOT** is keyed by snapshot, schema, name and kind,
@@ -617,7 +617,7 @@ into one logical model.
 |--------|------------|----------|------------|
 | Browser and local backend | JSON over HTTP on 127.0.0.1, progress and execution messages as Server-Sent Events | One-way streaming without WebSocket setup | Loopback binding (NFR-03), no password in any response |
 | Tab close | `navigator.sendBeacon` dispose call | Works while the page unloads | Unknown session IDs are ignored (FR-47) |
-| jobs.json, recent.json | UTF-8 JSON | Easy to edit and review | Comments and trailing commas allowed, job names unique, passwords only as DPAPI blobs |
+| jobs.json, recent.json | UTF-8 JSON | Easy to edit and review | Comments and trailing commas allowed, job names unique, passwords only in the platform secret store |
 | Snapshot file | Compressed JSON with a version header | Small files that can be shared | Unsupported versions refused (UC-17) |
 | Reports | Standalone HTML and JSON | HTML for people, JSON for tools | HTML works offline, counts match JSON (FR-43) |
 | AI provider | JSON prompts with structured output | Parsable answers | Metadata only, never row data (FR-51a) |

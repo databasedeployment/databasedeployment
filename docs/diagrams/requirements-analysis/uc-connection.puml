@@ -9,7 +9,7 @@ rectangle "Connection management" {
   usecase "Test connection" as T
   usecase "List databases" as L
   usecase "Reuse a recent connection" as R
-  usecase "Store password with DPAPI" as P
+  usecase "Store password in\nthe secret store" as P
 }
 DEV --> UC01
 DBA --> UC01
