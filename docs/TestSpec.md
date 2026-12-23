@@ -248,3 +248,28 @@ automated test, the headless browser check or a manual CLI or web API run.
 | BB-46 | UC-17 main | EC-F1: live prod against dev snapshot | Five differences | IT-08 |
 | BB-47 | UC-17 A1 | EC-F2: snapshot as source | Same differences, swapped | UNIT-14 |
 | BB-48 | UC-17 E1 | EC-F4 to F7: text, truncated, format 2, format 0 | Refused clearly | UNIT-13 |
+
+### 2.4 White Box Testing
+
+#### 2.4.1 Source Code Structure
+
+The build under test is `SchemaDiff.sln`. Core namespaces follow the folders of `src/SchemaDiff.Core`. The last column names
+the logic whose errors would give a wrong result without any error message.
+
+| Project / namespace | Main classes | Component | Logic to verify |
+|---|---|---|---|
+| `Core.Connections` | `SqlConnectionInfo`, `SqlServerExplorer`, `RecentConnections`, `KeychainSecretProtector`, `SecretServiceProtector` | CMP-01 | Password never stored or shown in plain text, store per platform |
+| `Core.Extraction`, `Core.Snapshots` | `CatalogExtractor`, `ExtractionGate`, `PermissionCheck`, `SnapshotBuilder`, `CompareProgress`, `SnapshotFile` | CMP-02 | Read-only queries, query limit, missing permissions, canonical text, file header |
+| `Core.Normalization`, `Core.Hashing` | `TSqlNormalizer`, `Hash`, `PartHasher` | CMP-03 | Literals untouched, hashes independent of machine and culture |
+| `Core.Diff`, `Core.Model`, `Core.Analysis` | `SchemaComparer`, `ObjectKey`, `CompareResult`, `ChangeCatalog`, `RenameDetector`, `CoverageProbe` | CMP-04, CMP-02 | Indeterminate before hashes, casing rules, change tree, renames |
+| `Core.Scripting` | `DependencyOrder`, object generators, `DeploymentScriptBuilder`, `BidirectionalScriptBuilder`, `RollbackScriptBuilder`, `SqlName` | CMP-05 | Order and cycles, safe mode, transaction, exact rollback, quoting |
+| `Core.Analysis` (risk) | `DeploymentRiskAnalyzer`, `RowCountReader`, `TriggerStatusReport` | CMP-05 | Risk class, unknown counts as filled |
+| `Core.Migrations`, `Core.Execution` | `MigrationWriter`, `MigrationRunner`, `SchemaFingerprint`, `ScriptBatches`, `ScriptExecutor` | CMP-05 | No overwrite, checksum, order, drift, GO splitting, cancel |
+| `Core.Jobs`, `SchemaDiff.Cli` | `JobConfiguration`, `JobSelector`, `ComparisonRunner`, `CliApp`, `CliArguments`, `ObjectPattern`, `ComparisonReport` | CMP-06 | Selection grammar, failure isolation, exit codes, no prompt on redirected input |
+| `SchemaDiff.Web` | Endpoints in `Program`, `CompareService`, `ServerSentEvents`, `HostSettings`, `wwwroot` | CMP-07 | Loopback binding, sessions, dispose and sweep, EN and TR texts |
+| `SchemaDiff.AI` | Empty project | CMP-08 | Not in v1.0.0 |
+
+`SchemaDiffService` is the single comparison entry point for both front ends. The web views, reports and CLI commands live
+in these namespaces, the benchmark tool in `tools/SchemaDiff.Benchmark`. The white box focus is on
+`SchemaComparer` and `PermissionCheck` (unreadable never equal, NFR-08), the normalizer and the script builders. The thin front
+ends are tested for wiring, validation and exit codes.
