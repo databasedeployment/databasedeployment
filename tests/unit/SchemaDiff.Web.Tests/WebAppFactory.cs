@@ -27,7 +27,7 @@ public sealed class WebAppFactory : WebApplicationFactory<Program>
         builder.ConfigureServices(services =>
         {
             services.AddSingleton(new RecentConnections(StorePath, new FakeProtector()));
-            services.AddSingleton(new CompareService(Compare.RunAsync, Compare.Clock));
+            services.AddSingleton(new CompareService(Compare.RunAsync, Compare.Clock, Compare.RunScriptAsync));
             services.AddSingleton(new ConnectionCapabilities(AuthenticationMethods.For(HostPlatform.Windows)));
         });
     }
