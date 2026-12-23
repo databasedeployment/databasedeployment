@@ -166,3 +166,21 @@ takes about 140 ms and returns the five documented differences.
 exit code 2 instead of waiting. The generator writes foreign key drops first, then per table the index and constraint drops,
 column changes and creates, and foreign key adds last. New tables follow the reference order from `DependencyOrder`. A cycle
 keeps the input order and puts a warning in the script header (FR-18).
+
+#### 3.2.4 UC-09 — Execute a deployment script
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-09 |
+| **Use case name** | Execute a deployment script |
+| **Related Project Plan task(s)** | T-09 / WBS-9.1, 9.2 |
+| **Related functional requirement(s)** | FR-33 to FR-35 |
+| **Actor(s)** | UT-02 DBA, UT-06 SQL Server |
+| **Participating components** | CMP-05, CMP-07 |
+| **Pre-condition(s)** | A generated script and a target connection exist. |
+| **Post-condition(s)** | Every batch ran or the run stopped at the first error, and all messages are shown. |
+
+![Execution sequence](images/design-spec/seq-exec.png)
+
+The script is split at GO lines, `GO n` repeats a batch, and all batches run on one connection so a transaction in the script
+spans them. Errors carry the line number in the whole script, not in the batch.
