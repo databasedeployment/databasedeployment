@@ -12,7 +12,7 @@
 | **Product Owner** | İsmail Yeşilyurt (150220009) |
 | **Instructors** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun |
 | **Submission date** | 2026-10-19 |
-| **Document version** | 1.3 |
+| **Document version** | 1.4 |
 
 ---
 
@@ -110,12 +110,14 @@ Every task is mapped to at least one deliverable.
 
 | Quality attribute | Requirement / concern | How it will be assessed |
 |---|---|---|
-| Security | Passwords stored only with Windows DPAPI; extraction uses read-only catalog queries; web API bound to 127.0.0.1 with per-tab sessions; AI prompts contain schema metadata only, never row data; deployment runs only after explicit user action. | Unit test scanning config/logs/reports/prompts for secrets; code review checklist; manual check that the server refuses non-loopback connections. |
+| Security | Passwords stored only in the platform secret store (DPAPI on Windows, macOS keychain, Linux Secret Service); extraction uses read-only catalog queries; web API bound to 127.0.0.1 with per-tab sessions; AI prompts contain schema metadata only, never row data; deployment runs only after explicit user action. | Unit test scanning config/logs/reports/prompts for secrets; code review checklist; manual check that the server refuses non-loopback connections. |
 | Performance | Full comparison of a 10,000+ object database pair in seconds (target ≤ 30 s on a local network, ≥ 5× faster than DacFx); UI shows first progress within 1 s via SSE. | First timing on a generated 10k-object database in week 7 (WBS-15.6); BenchmarkDotNet run against DacFx in week 9 (WBS-15.5); timing log in E2E tests. |
 | Usability | Layout familiar to SSDT users (source ⇄ target, grouped tree, side-by-side diff); full EN/TR localization; CLI with help text and clear exit codes. | Walk-through with 3 external users completing compare → script tasks without help (WBS-15.8); localization completeness check. |
 | Reliability | Unreadable objects are "uncertain", never "equal"; generated scripts run in one XACT_ABORT transaction; rollback scripts restore the original schema; uncertain risks rounded to the riskier side. | Coverage-matrix test; apply → rollback round-trip tests on fixtures; fault-injection tests for lost connections. |
 | Maintainability | Modular Core / CLI / Web / AI projects behind agreed interfaces; ≥ 80% line coverage on Core. | CI coverage report; pull-request reviews. |
 | Compatibility | SQL Server 2016+ and Azure SQL; optional queries degrade gracefully on older versions or missing permissions. | WBS-15.8: test run on SQL Server 2016 on a Windows machine (no Linux Docker image exists for 2016) and on LocalDB, low-privilege login fixture, Azure SQL check on the free offer. |
+| Portability | CLI, Core and web interface run on Windows, Linux and macOS with .NET 8. Saved passwords use DPAPI on Windows, the macOS keychain and the Linux Secret Service. Windows Authentication is offered on Windows only. | CI builds and tests on Windows (LocalDB) and on Linux (SQL Server 2022 container), manual runs on macOS. |
+| Privacy | The AI assistant is optional and uses a local provider by default. Prompts contain schema metadata only, never row data, and the tool works fully without AI. | Prompt logging test, test run with AI disabled, review of the default provider settings. |
 
 ---
 
@@ -502,3 +504,4 @@ The Project Manager reviews the register in the weekly meeting; scores are updat
 | 1.1 | 2026-11-02 | Requirements Specification deadline corrected to 08.11.2026 as announced on Ninova. No change to scope, WBS, estimates or schedule. |
 | 1.3 | 2026-11-24 | Re-baseline after week 4 had no delivery, and a time buffer before the code freeze as asked in the review of the Requirements Specification. Open activities start no earlier than W5, estimates unchanged, up to 1 FTE per member in weeks 7 to 9, planned work ends on 22 Dec, 23 to 25 Dec are a buffer. WBS-15.6 moves from W6 to W7 and WBS-15.7 from W8 to W9. The Requirements Analysis deadline is corrected to 29.11 as announced on Ninova. The work planned for week 5 also started late and is delivered together with the week 6 work, the later dates stay as planned. Total 31.75 man-weeks. Charts redrawn. |
 | 1.2 | 2026-11-06 | Revision after the TA review. WBS-15.1 is now the first activity. WBS-4.2 consumers corrected, drill-down moved to WBS-13.3. WBS-6.5 shortened to W9 so that WBS-15.4 runs on finished rollback work. Week 10 relieved. Contracts are a baseline with a checkpoint in W4. New activities WBS-15.6 to WBS-15.9, WBS-15.5 reduced, total 31.75 man-weeks. Finish date unchanged. PERT and Gantt redrawn. |
+| 1.4 | 2026-12-23 | Section 1.4 brought in line with the Requirements Analysis after its review. New Portability and Privacy rows (NFR-13, NFR-14), and the Security row names the platform secret stores instead of Windows DPAPI only. No change to scope, WBS, estimates or schedule. |
