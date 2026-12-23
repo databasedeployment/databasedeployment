@@ -191,3 +191,60 @@ Boundary: 0 and 1 rows.
 | EC-F7 (invalid) | Format version 0 | Refused as unsupported |
 
 Boundaries: format versions 0, 1 and 2.
+
+#### 2.3.2 Black Box Test Cases
+
+Each case follows one flow of a use case in Requirements Analysis Section 3.4 (main, alternative A, error E). Inputs not
+named by a class stay valid. Unless stated, source is `SchemaDiff_Dev` and target `SchemaDiff_Prod`. "Run by" names the
+automated test, the headless browser check or a manual CLI or web API run.
+
+| ID | Flow | Classes and input | Expected result | Run by |
+|---|---|---|---|---|
+| BB-01 | UC-01 main | EC-C1, C2, C7: SQL login (Ubuntu), Windows login (Windows) | Details and databases listed, entry saved | Browser |
+| BB-02 | UC-01 E1 | EC-C3, C4, C8: empty server, unreachable server, no database | Refused or one line error | UNIT-02, 79, 81 |
+| BB-03 | UC-01 E1 | EC-C5: wrong password | First error line only | Browser |
+| BB-04 | UC-01 A1 | EC-C9: reuse a recent entry | Works, password not sent to browser | UNIT-79 |
+| BB-05 | UC-01 A2 | EC-C9, C11: forget entry, untick remember | Entries and secrets deleted | UNIT-03, 79 |
+| BB-06 | UC-01 E2 | EC-C6, C10: Linux without Secret Service | Not saved, Windows login not offered | UNIT-80 |
+| BB-07 | UC-02 E1 | Login without VIEW DEFINITION | Modules indeterminate | UNIT-08, Manual |
+| BB-08 | UC-02 A1 | `probe` with that login | Readable classes listed | IT-10 |
+| BB-09 | UC-03 main | EC-O1, O2, O3: defaults, then `--respect-whitespace` | `GetCustomer` equal then changed | UNIT-16, CLI |
+| BB-10 | UC-03 A1 | EC-O5: `--case-sensitive` once | Name change, equal without flag | UNIT-28, CLI |
+| BB-11 | UC-03 E1 | EC-O4: literal change, untokenizable body | Literal reported, body compared by whitespace | UNIT-15, 16 |
+| BB-12 | UC-04 main | Compare dev and prod | Exactly the five `expected.md` differences | IT-02, 09, Browser |
+| BB-13 | UC-04 A2 | EC-J1, J4: `-j all`, databases against themselves | No differences, exit 0 | CLI |
+| BB-14 | UC-04 E1 | Source fails in a web run | First error line shown | UNIT-81 |
+| BB-15 | UC-05 main | Prod copy with a renamed table | Candidate listed, no `sp_rename` | UNIT-29, Manual |
+| BB-16 | UC-06 main | EC-S1, S2, S7: selected objects, safe mode | One `XACT_ABORT` transaction, header lists left out steps | IT-04 |
+| BB-17 | UC-06 A1 | EC-S3: data loss allowed | Drop written, sides equal after run | IT-04 |
+| BB-18 | UC-06 A2 | Deploy, then rollback | Prod schema restored | IT-05 |
+| BB-19 | UC-06 A3 | Direction per object | Both sides in line | IT-05 |
+| BB-20 | UC-06 E1 | Reference cycle | Input order, warning | UNIT-37 |
+| BB-21 | UC-07 main | EC-S4, S5: risk view, layered fixture | `FactSale` blocking, `DimEmpty` safe | IT-03, Browser |
+| BB-22 | UC-07 E1 | EC-S6: unreadable row counts | Treated as filled | UNIT-62 |
+| BB-23 | UC-07 A1 | Trigger disabled on target | Both states reported | IT-03 |
+| BB-24 | UC-08 main | EC-M1, M2, M8: save "Müşteri kayıt" | `V001__musteri_kayit.sql` and rollback | UNIT-65, IT-10 |
+| BB-25 | UC-08 E1 | EC-M6, M7: version 1 again, version 0 | Refused, file unchanged | UNIT-65 |
+| BB-26 | UC-08 A1 | Nothing to deploy | No file, reason shown | UNIT-65 |
+| BB-27 | UC-09 main | Execute in the web view | Messages, progress, time | UNIT-85, Browser |
+| BB-28 | UC-09 E1 | Failing batch | Msg, level, state, line, rollback | IT-04, UNIT-85, web API |
+| BB-29 | UC-09 E2 | Cancel execution | Rolled back | UNIT-85, web API |
+| BB-30 | UC-10 main | EC-J2, J3, J5, O6: `-j "1,2-3" --parallel 1` | Results as jobs end, exit 1 | UNIT-76, CLI |
+| BB-31 | UC-10 E1 | EC-J8, J9, O7, O8: `-j 0`, `-j NOPE`, `--parallel 0`, `--parallel two` | Exit 2, problem named | UNIT-70, 72, CLI |
+| BB-32 | UC-10 E2 | One job unreachable | Others finish, exit 2 | UNIT-75, CLI |
+| BB-33 | UC-10 A1 | EC-J6, J7: no expression, terminal then redirected | Prompt, then exit 2 at once | UNIT-74, 75 |
+| BB-34 | UC-11 main | EC-F1, F3: `snapshot`, also low privilege | Header, object count, unreadable kept | IT-08, 10 |
+| BB-35 | UC-12 main | HTML and JSON report | Opens offline, counts match | UNIT-86, IT-10 |
+| BB-36 | UC-12 E1 | Read-only report folder | Path named, exit code unchanged | CLI |
+| BB-37 | UC-13 main | Web compare in EN and TR | Progress, tree, side-by-side view | Browser |
+| BB-38 | UC-13 E1 | Close tab while comparing | Session disposed | UNIT-81, Browser |
+| BB-39 | UC-13 A1 | Second tab | Independent session | Browser |
+| BB-40 | UC-14 main | AI explanations | Not run, out of scope v1.0.0 | None |
+| BB-41 | UC-15 main | EC-M1, M3, M4: `migrate`, two pending files, a README | Applied in order with checksums | IT-07, 10 |
+| BB-42 | UC-15 A1 | Manual ALTER, drift check | Drift reported | IT-07 |
+| BB-43 | UC-15 E1 | EC-M5, M9: edited applied file, duplicate version | Nothing runs | UNIT-66, IT-07 |
+| BB-44 | UC-15 E2 | Second migration fails | Rolled back, rest not started | IT-07 |
+| BB-45 | UC-16 main | New user follows the README | First comparison alone | UAT-01 to 03 |
+| BB-46 | UC-17 main | EC-F1: live prod against dev snapshot | Five differences | IT-08 |
+| BB-47 | UC-17 A1 | EC-F2: snapshot as source | Same differences, swapped | UNIT-14 |
+| BB-48 | UC-17 E1 | EC-F4 to F7: text, truncated, format 2, format 0 | Refused clearly | UNIT-13 |
