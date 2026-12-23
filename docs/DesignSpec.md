@@ -30,3 +30,36 @@ requirement and task IDs are the same as in the Requirements Analysis and Projec
 CMP-08. Where a part is already implemented, the class names are the ones in the repository.
 
 Version 1.1 makes two design decisions. First, SchemaDiff runs on Windows, Linux and macOS on .NET 8, so every platform specific part sits behind an interface (Section 2.3). Second, all remaining work is planned for 21 to 24 December before the code freeze (Section 4). To fit this, the AI assistant (T-14, WBS-14.1 and 14.2) moves to optional scope and is not part of release v1.0.0. All other features stay.
+
+## 2. System Architecture
+
+### 2.1 System Architecture Diagram
+
+![System architecture](images/design-spec/arch.png)
+
+SchemaDiff runs on the user's machine, on Windows, Linux or macOS. There is no server of our own and no database of our own: the tool reads the two SQL
+Server databases being compared and keeps only small local files. The same Core library serves two front ends, a CLI for
+scripts and CI pipelines and a local web interface. The web back end listens on 127.0.0.1 only (NFR-03), so nothing is
+reachable from the network.
+
+#### Internal Components
+
+| ID | Component | Responsibility |
+|---|---|---|
+| CMP-01 | Connections | Builds connection strings, tests a connection, lists databases, stores recent connections with passwords protected by the platform secret store (FR-01 to FR-05). |
+| CMP-02 | Extraction | Reads the system catalog with one read-only query per object class on parallel connections under a global limit, checks VIEW DEFINITION and marks unreadable objects as incomparable (FR-06 to FR-10). |
+| CMP-03 | Normalization and hashing | Normalizes T-SQL with ScriptDom tokens and computes XxHash128 hashes per object and per sub-part (FR-11 to FR-13). |
+| CMP-04 | Comparison | Classifies objects as added, removed, changed or indeterminate and lists the changed sub-parts (FR-14 to FR-17). |
+| CMP-05 | Scripting and execution | Writes dependency ordered CREATE, ALTER and DROP scripts, reports data loss steps, and runs scripts batch by batch with SSMS style messages (FR-18 to FR-35). |
+| CMP-06 | CLI | Commands `compare`, `script`, `list`, `init`, job selection from jobs.json, exit codes (FR-36 to FR-40). |
+| CMP-07 | Web API and SPA | Minimal API endpoints, SSE progress, per tab sessions, connect dialog and result views in EN and TR (FR-44 to FR-47). |
+| CMP-08 | AI assistant (optional, not in v1.0.0) | Release notes, risk explanations and script review from schema metadata only (FR-48 to FR-51). Built only if time remains after the code freeze tasks. |
+
+#### External Components
+
+| External component | Interface | Use |
+|---|---|---|
+| SQL Server 2016+ / Azure SQL | Microsoft.Data.SqlClient, TDS | Source and target databases. Extraction is read-only. Only an explicit deployment changes the target. |
+| Platform secret store | DPAPI (Windows), Keychain (macOS), libsecret (Linux) | Encrypts saved passwords for the current user. |
+| Ollama or an OpenAI compatible endpoint (optional) | Microsoft.Extensions.AI | Optional language model, only with CMP-08. Receives schema metadata, never row data. |
+| CI/CD pipeline | Process exit code, report files | Runs the CLI and reacts to the exit code. |
