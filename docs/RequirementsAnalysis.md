@@ -4,14 +4,14 @@
 
 | Field | Details |
 |---|------------|
-| **Course** | BLG 411E Software Engineering (2026–2027 Fall Term) |
+| **Course** | BLG 411E Software Engineering (2026-2027 Fall Term) |
 | **Report name** | Requirements Analysis |
 | **Project title** | SchemaDiff: Fast SQL Server Schema Comparison, Deployment & Migration Tool |
 | **Group name / number** | SegFault |
 | **Group members** | Mehmet Elhan (150220013), Ömer Faruk Yılmaz (150220057), Mücahit Günay (150220027), İsmail Yeşilyurt (150220009), Mustafa Talha Yıldırım (150220008), Enes Birol Tatlı (150230713) |
 | **Instructors** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun |
-| **Submission date** | 2026-11-28 |
-| **Document version** | 1.0 |
+| **Submission date** | 2026-12-23 |
+| **Document version** | 1.1 |
 
 ## Change Log
 
@@ -21,6 +21,10 @@
 | 1.0 | 2026-11-28 | Team SegFault | 3.2 | Updated | Stories numbered US-01 to US-44. Removed FR-53 dropped from UT-05. |
 | 1.0 | 2026-11-28 | Team SegFault | 4 | Added | User interface model, eight screens. |
 | 1.0 | 2026-11-28 | Team SegFault | 5 | Added | ER data model, data considerations and DFD Levels 0, 1 and 2. |
+| 1.1 | 2026-12-23 | Team SegFault | 2.1, 3.2, 3.4, 4, 5.2 | Updated | FR-13, FR-18 and FR-51 split into FR-13a, FR-13b, FR-18a, FR-18b and FR-51a to FR-51c, references updated. |
+| 1.1 | 2026-12-23 | Team SegFault | 2.1 | Updated | Must is now the minimum release: 23 Must, 22 Should, 11 Could. |
+| 1.1 | 2026-12-23 | Team SegFault | 2.2, 3.3.2, 3.4.2, 5.1, 5.2 | Updated | NFR-01 and NFR-13 follow the cross-platform design. NFR-13 and NFR-14 added to Project Plan Section 1.4 (v1.4). |
+| 1.1 | 2026-12-23 | Team SegFault | 2.1, 5.3 | Updated | Level 1 DFD: 8.0 split into 8.0 Report and optional 9.0 Explain with AI. 7.0 writes D2 on init (FR-40). |
 
 ## 1. Introduction
 
@@ -29,14 +33,12 @@ reads the catalog in bulk, normalizes T-SQL with ScriptDom and compares XxHash12
 compared in seconds. It also analyzes risk, writes rollback scripts, keeps migrations and offers an optional AI
 assistant, through a command line tool (CLI) and a local web interface.
 
-This document extends the Requirements Specification v1.1 with the user interface model (Section 4) and the data
-model and data flows (Section 5). IDs follow the Project Plan v1.3. Priorities follow MoSCoW.
+This document extends the Requirements Specification v1.1 with the user interface model (Section 4), data model
+and data flows (Section 5). IDs follow the Project Plan v1.4. Priorities follow MoSCoW.
 
 ## 2. System Requirements
 
 ### 2.1 Functional Requirements
-
-Each requirement completes "The system shall …".
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement: the system shall … | Priority | Verification / acceptance condition |
 |------|-----|-------|------------------------------|------|-------------|
@@ -97,9 +99,8 @@ Each requirement completes "The system shall …".
 | FR-51c | T-14 | D-03, D-04, D-05 | Work fully without AI. | Must | Run with AI disabled |
 | FR-55 | T-16 | D-07 | Come with a README, CLI reference, web guide and configuration samples. | Must | Clean machine walkthrough |
 
-**Functional requirement notes:** Uncertain is never equal (FR-08). Only execution (FR-33) and migration apply
-(FR-31) change a database. Risk rounds to the riskier side (FR-26). FR-52 to FR-54 were removed in v1.1. Must is the minimum release (compare,
-safe script, run it, CLI exit codes, web review). If the project falls behind, Could items are dropped first, then Should items.
+**Functional requirement notes:** FR-52 to FR-54 were removed in v1.1. Must is the minimum release (compare, safe
+script, run it, CLI exit codes, web review). Could items are dropped first, then Should items.
 
 ### 2.2 Non-functional Requirements
 
@@ -448,7 +449,7 @@ with a version header and reports size and object count.
 #### 3.4.13 UC-12 Export a report
 
 **Actors:** UT-04, UT-05. **Task:** T-12. **Requirements:** FR-43  
-**Goal:** share results with people who do not run the tool. **Pre:** a comparison result.  
+**Goal:** share results with non-users. **Pre:** a comparison result.  
 **Main flow:** 1. Actor requests an HTML or JSON report. 2. System writes a standalone report with counts,
 differences and risks.  
 **Alternatives:** A1 (1) a CLI option writes one report per job.  
@@ -460,7 +461,7 @@ differences and risks.
 **Actors:** UT-01, UT-02. **Task:** T-13. **Requirements:** FR-44 to FR-47  
 **Goal:** review a comparison as in SSDT. **Pre:** the backend runs on 127.0.0.1.  
 **Main flow:** 1. User selects source and target and starts. 2. System streams progress over SSE. 3. System shows
-the grouped tree with checkboxes. 4. User selects an object and the system shows both definitions side by side.  
+the grouped tree with checkboxes. 4. Selecting an object shows both definitions side by side.  
 **Alternatives:** A1 (1) a second tab runs its own session.  
 **Errors:** E1 (2) closing the tab disposes the session. E2 (1) an unreachable backend is explained.  
 **Post:** the objects for the next step are selected.
@@ -494,7 +495,7 @@ versions. 3. Actor applies them. 4. System executes them in order (UC-09) and re
 compare as the CLI reference describes.  
 **Alternatives:** A1 (1) the web guide walks through connect, compare and review.  
 **Errors:** E1 (1) a missing prerequisite points to the prerequisites section.  
-**Post:** the user ran a comparison from the documentation alone.
+**Post:** the user compared using the documentation alone.
 
 #### 3.4.18 UC-17 Compare against a snapshot
 
@@ -510,8 +511,8 @@ compare as the CLI reference describes.
 
 ## 4. User Interface Model
 
-Eight screens cover the web workflow from connect to execution. The PlantUML Salt mock-ups follow the planned
-web interface, which mirrors SSDT Schema Compare (NFR-06). Names are fixture examples. The CLI (UC-10) has no screens.
+Eight PlantUML Salt mock-ups cover the web workflow from connect to execution and mirror SSDT Schema Compare
+(NFR-06). Names are fixture examples. The CLI (UC-10) has no screens.
 
 | Screen ID | Screen name | User story ID(s) | Project Plan component(s) | Related requirement or use case ID(s) |
 |-----|--------|--------|--------------|--------------|
@@ -529,15 +530,15 @@ web interface, which mirrors SSDT Schema Compare (NFR-06). Names are fixture exa
 ![UI-01 Connect dialog](images/requirements-analysis/ui-01-connect.png)
 
 Opened from Source or Target. Recent connections are on the left, a saved password is only flagged, never sent
-back. The right side holds the SSDT connection properties. Test connection shows server, version and login or the
-first error line. Connect returns to UI-02.
+back. The right side holds the SSDT connection properties. Test connection shows server details or the first
+error line. Connect returns to UI-02.
 
 ### 4.2 UI-02 Compare start
 
 ![UI-02 Compare start](images/requirements-analysis/ui-02-compare-start.png)
 
-The main window before a comparison. The top bar holds the source and target selectors with a swap button. The
-target menu offers a live connection or a snapshot file (UC-17). Compare is enabled once both sides are set, and
+Before a comparison, the top bar holds the source and target selectors with a swap button. The
+target menu offers a live connection or a snapshot file (UC-17). Compare is enabled once both sides are set.
 New comparison opens a separate tab with its own session (FR-47). Options and the TR language switch open UI-08.
 
 ### 4.3 UI-03 Comparison progress
@@ -568,8 +569,8 @@ and an unknown row count is shown as risky (FR-26). The Triggers tab lists trigg
 ![UI-06 Generated script](images/requirements-analysis/ui-06-script.png)
 
 Opened with Generate Script. Tabs switch direction (FR-24). Safe mode is on by default, and the header lists
-excluded data loss steps and cycle warnings. The rollback check box adds the inverse script. Users can copy,
-download, save as migration (FR-29) or run it after a confirmation.
+excluded data loss steps and cycle warnings. The rollback check box adds the inverse script. It can be copied,
+downloaded, saved as migration (FR-29) or run after confirmation.
 
 ### 4.7 UI-07 Execution messages
 
@@ -582,9 +583,8 @@ run (FR-35). The example shows a failed batch with number, level, state and line
 
 ![UI-08 Comparison options and language](images/requirements-analysis/ui-08-settings.png)
 
-Opened with Options. The grouped check boxes set normalization and comparison options (FR-11, FR-13a) and the
-script behavior. Here the user also ignores column order and collation (FR-13b, UC-03). OK saves the options for the next
-comparisons and the language choice switches every text (FR-46).
+Opened with Options. Grouped check boxes set normalization (FR-11, FR-13a), comparison options such as
+column order and collation (FR-13b, UC-03) and the script behavior. OK saves them for the next comparisons and the language choice switches every text (FR-46).
 
 <!-- pagebreak -->
 
@@ -622,7 +622,7 @@ into one logical model.
 | Reports | Standalone HTML and JSON | HTML for people, JSON for tools | HTML works offline, counts match JSON (FR-43) |
 | AI provider | JSON prompts with structured output | Parsable answers | Metadata only, never row data (FR-51a) |
 
-Versioned formats let the CLI, the web interface and later releases read the same files.
+Versioned formats keep files readable by the CLI, web interface and later releases.
 
 ### 5.3 Data Flow Diagrams
 
@@ -645,9 +645,9 @@ AI provider (E4) turns a metadata prompt into a structured answer.
 1.0 tests connections and keeps D1 Recent connections. 2.0 reads the catalog, exports or imports D3 Snapshot files
 and passes both snapshots to 3.0, which stores the result in D4 Comparison sessions. 4.0 classifies table changes
 from D4. 5.0 builds the script from D4, the risk findings and the user's selection, and writes migration pairs to
-D5. 6.0 runs scripts and pending migrations on E3. 7.0 writes a starter D2 Job configuration on an init request,
-later reads the jobs from it and drives 2.0 and 3.0. Only processes read or write stores. 8.0 produces reports. 9.0
-explains results with AI and is optional, so it is dashed. Every Level 0 flow appears here.
+D5. 6.0 runs scripts and pending migrations on E3. 7.0 writes a starter D2 Job configuration on init, then
+reads its jobs and drives 2.0 and 3.0. Only processes read or write stores. 8.0 produces reports. Optional 9.0
+(dashed) explains results with AI. Every Level 0 flow appears here.
 
 #### 5.3.3 Level 2: Process 5.0 Generate deployment script
 
@@ -656,6 +656,5 @@ explains results with AI and is optional, so it is dashed. Every Level 0 flow ap
 5.1 resolves the user's selection and direction against the comparison result. 5.2 orders the selected changes
 with the reference graph and reports cycles. 5.3 writes CREATE and ALTER statements from the snapshot sub-parts.
 5.4 removes data loss steps in safe mode using the findings of 4.0. 5.5 writes inverse statements from the target
-definitions. 5.6 assembles the transaction scripts. Parent flows are preserved: the user input is split into
-selection and safe mode, the D4 flow into its four parts, and the three outputs (scripts to E1, script to 6.0,
-migration pair to D5) leave 5.6 unchanged.
+definitions. 5.6 assembles the transaction scripts. Parent flows are kept: user input splits into
+selection and safe mode, the D4 flow into four parts, and the outputs to E1, 6.0 and D5 leave 5.6 unchanged.
