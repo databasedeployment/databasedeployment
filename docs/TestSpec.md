@@ -544,23 +544,44 @@ Core is above the NFR-11 target of 80%.
 
 ### 4.2 Test Execution Results
 
-Observed outcomes on the build of Section 4.1. Unit and integration results come from the `results.trx` files of both CI
-legs, black box results from the end-to-end runs, the browser check or the manual protocol. Passed unit classes of one
-component share a row with their method count, and every failed or skipped class gets its own row. A retest gets a new run ID.
+R-04 to R-06 and R-18 to R-20 ran on the build of Section 4.1, the other runs on an earlier candidate without the fixes. Passed
+classes share one row, with case counts per component.
 
 | Run ID | Test ID | Expected result | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|---|
-| pending |  |  |  |  |  |
+| R-01, 02 | All UNIT, IT (macOS, CI Ubuntu) | All pass | 1,841 and 1,840 passed | Passed | trx, CI log |
+| R-03 | All UNIT, IT (CI Windows) | All pass | 13 failed (UNIT-57, IT-01, 02, 06) | Failed | D-01, D-02 |
+| R-04, 05, 06 | All UNIT, IT (macOS, CI Ubuntu, CI Windows) | All pass | 1,843, 1,842, 1,842 passed, 0 failed | Passed | trx, CI logs |
+| R-04 to 06 | UNIT except 04, IT | All pass | Cases: CMP-01 23, CMP-02 501, CMP-03 118, CMP-04 244, CMP-05 558, CMP-06 207, CMP-07 119, IT 43 | Passed | trx, logs |
+| R-04 to 06 | UNIT-04 | All pass | 31 pass, the Secret Service case needs a Linux desktop | Blocked | trx |
+| R-07 | BB-07 to 13, 15 to 26, 30 to 35, 41 to 43, 46 to 48 | As in 2.3.2 | As expected, BB-19, 20 via IT-05, UNIT-37 | Passed | CLI logs |
+| R-07 | BB-36, 44 | As in 2.3.2 | Exit code 2, hand written migration kept earlier batches | Failed | D-05, D-06 |
+| R-08 | BB-02 to 06, 14, 28, 29 | As in 2.3.2 | As expected, Msg 4901 with level, state, line | Passed | API logs |
+| R-09 | BB-01, 12, 21, 27, 37 to 39 | As in 2.3.2 | 15 browser checks pass, Windows login via R-06 | Passed | screenshots |
+| R-10 to 17 | SEC, PERF, LOAD | Section 3 | Section 4.3 | 4.3 | logs |
+| R-18 | BB-36 | Exit code 1 | Path named, exit code 1, unwritable script still 2 | Passed | CLI log |
+| R-18 | BB-44 | Rolled back | Generated V002 fails, nothing left, V003 not started | Passed | CLI log |
+| R-19 | SEC-04, 06 | Section 3 | Section 4.3, D-07 list under `~/.config` | Passed | logs |
+| R-20 | BB-01, 12, 21, 27, 37 to 39 | As in 2.3.2 | 15 browser checks pass again | Passed | screenshots |
+| None | BB-40, 45, UAT-01 to 03 | Section 3 | Not executed | Not run | None |
 
 **Failures, blockers, and retests:**
 
 | Defect / issue ID | Affected test ID(s) | Observed problem and impact | Corrective action | Retest build / run | Current status |
 |---|---|---|---|---|---|
-| pending |  |  |  |  |  |
+| D-01 | UNIT-57 | `GO` pattern missed CRLF lines, Windows scripts lacked guards | Pattern accepts CRLF, WBS-6.4 | R-06 | Closed |
+| D-02 | IT-01, 02, 06 | LocalDB rejects the test plan guides | Plan guides only outside Express, WBS-4.3, 6.3 | R-06 | Closed |
+| D-03 | SEC-04 | `]` not doubled in table scripts, deployment failed | Quoting with `SqlName`, WBS-6.3 | R-04, R-19 | Closed |
+| D-04 | SEC-06 | `System.Security.Cryptography.Pkcs` 8.0.1, High advisory | Pin 8.0.2, release readiness | R-19 | Closed |
+| D-05 | BB-36 | Unwritable report changed the exit code | Report errors keep the exit code, WBS-12.1 | R-04, R-18 | Closed |
+| D-06 | BB-44 | Texts promised a rollback for hand written migrations | Texts corrected, WBS-12.1, release readiness | R-18 | Closed |
+| D-07 | None | Linux recent list in the working folder without `~/.config` | Folder created, WBS-13.3 | R-19 | Closed |
 
-**Summary of failures and outstanding risks:** pending
-
-BB-40 (UC-14) is Not run because the AI assistant is out of scope for v1.0.0, which does not limit the released features.
+**Summary of failures and outstanding risks:** The earlier candidate failed eight IDs through two product defects (D-01,
+D-03), a vulnerable package (D-04), two deviations from the documents (D-05, D-06) and LocalDB test data
+(D-02). D-07 was found outside the planned cases. All seven are fixed and retested. Open: UNIT-04 (Blocked), BB-45 and
+UAT-01 to 03 (before the demo), BB-40 (out of scope), NFR-12 (SQL Server 2016, Azure SQL) and the documented limitation
+that a hand written migration without its own transaction can leave earlier batches applied.
 
 ### 4.3 Additional Test Results
 
