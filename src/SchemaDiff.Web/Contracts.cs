@@ -80,7 +80,19 @@ public sealed record ObjectChangeDto(
     string Name,
     ChildChangeDto[] Children,
     long? Rows,
-    string? Note);
+    string? Note,
+    string Risk = "Safe",
+    bool WillBlock = false);
+
+/// <summary>One finding of the risk analysis. Column is a column name or a marker such as "(table)".</summary>
+public sealed record RiskFindingDto(string Column, string Risk, string Description, bool Conditional);
+
+/// <summary>
+/// Deployment risk of one table. WillBlock means the change loses data or stops the deployment
+/// because the target table has rows (or its row count is unknown).
+/// </summary>
+public sealed record TableRiskDto(
+    string Schema, string Name, string Risk, bool WillBlock, bool ConditionalOnly, long? Rows, RiskFindingDto[] Findings);
 
 /// <summary>A removed and an added object with the same structure, most likely a rename.</summary>
 public sealed record RenameDto(
@@ -101,7 +113,44 @@ public sealed record CompareResultDto(
     string[] Warnings,
     ObjectChangeDto[] Changes,
     bool Truncated,
-    RenameDto[] Renames);
+    RenameDto[] Renames,
+    TableRiskDto[] Risks);
+
+/// <summary>An object the user ticked in the tree. ObjectType is the display label of the tree.</summary>
+public sealed record SelectionItemDto(string ObjectType, string Schema, string Name);
+
+/// <summary>
+/// Script generation. Safe mode is on unless AllowDataLoss is set. A null selection deploys every
+/// difference, an empty one nothing.
+/// </summary>
+public sealed record ScriptRequest(bool AllowDataLoss = false, bool IncludeDrops = true, SelectionItemDto[]? Selection = null);
+
+/// <summary>A step that loses data or fails on a table with rows, with the statement it belongs to.</summary>
+public sealed record GatedActionDto(string Schema, string Table, string Column, string Description, string Sql);
+
+public sealed record SkippedObjectDto(string ObjectType, string Schema, string Name, string Reason);
+
+/// <summary>
+/// The generated deployment script and its rollback, with what safe mode held back, the data loss
+/// steps that remain and the objects no generator could script.
+/// </summary>
+public sealed record ScriptDto(
+    string Sql,
+    string RollbackSql,
+    string FileName,
+    int IncludedCount,
+    GatedActionDto[] HeldBack,
+    GatedActionDto[] DataLossSteps,
+    SkippedObjectDto[] Skipped,
+    string[] OutOfScope,
+    int ExcludedCount,
+    int BlockingCount,
+    bool HadDependencyCycle,
+    bool HasStepsOutsideTransaction,
+    bool IsEmpty);
+
+/// <summary>A script to run on the target of a comparison. The browser sends the text the user reviewed.</summary>
+public sealed record ExecuteRequest(string Sql);
 
 /// <summary>
 /// Both sides of one object for the definitions panel. The script is the full text (the original

@@ -2,7 +2,13 @@ using System.Text.Json;
 using SchemaDiff.Core.Connections;
 using SchemaDiff.Web;
 
-var builder = WebApplication.CreateBuilder(args);
+// A published build carries wwwroot next to the executable. Using that folder as the content root
+// lets it serve the page from wherever it is started. A development run has no wwwroot there and
+// keeps the project folder.
+var published = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
+var builder = WebApplication.CreateBuilder(published
+    ? new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory }
+    : new WebApplicationOptions { Args = args });
 builder.WebHost.UseUrls(HostSettings.ListenUrl(args));
 builder.Services.AddSingleton(_ => RecentConnections.ForCurrentUser());
 builder.Services.AddSingleton(_ => ConnectionCapabilities.ForCurrentPlatform());
@@ -129,6 +135,84 @@ app.MapGet("/api/runs/{id}/detail", (string id, string? type, string? schema, st
 
     var detail = CompareService.Detail(session, type, schema, name);
     return detail is null ? Results.NotFound() : Results.Ok(detail);
+});
+
+// Deployment script and rollback for the objects selected in the tree.
+app.MapPost("/api/runs/{id}/script", (string id, ScriptRequest request, CompareService compare) =>
+{
+    var session = compare.Get(id);
+    if (session is null) return Results.NotFound();
+
+    var generatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+    var script = CompareService.Script(session, request, generatedAt);
+    return script is null
+        ? Results.Conflict(new { error = "The comparison is not finished yet." })
+        : Results.Ok(script);
+});
+
+// Runs a reviewed script on the target. The browser follows the messages on the events stream.
+app.MapPost("/api/runs/{id}/execute", (string id, ExecuteRequest request, CompareService compare) =>
+{
+    var session = compare.Get(id);
+    if (session?.Comparison is null) return Results.NotFound();
+    if (string.IsNullOrWhiteSpace(request.Sql)) return Results.BadRequest(new { error = "The script is empty." });
+
+    var run = compare.Execute(session, request.Sql);
+    return run is null
+        ? Results.Conflict(new { error = "A script is already running on this target." })
+        : Results.Ok(new { started = true, target = session.TargetLabel });
+});
+
+app.MapPost("/api/runs/{id}/execute/cancel", (string id, CompareService compare) =>
+{
+    var run = compare.Get(id)?.Execution;
+    if (run is null) return Results.NotFound();
+    run.Cancel();
+    return Results.Ok(new { cancelled = true });
+});
+
+// Messages of the script run as Server-Sent Events, like the Messages tab of SSMS: "message" for
+// every line or result grid, "progress" with the finished batches, then one "finished" event.
+app.MapGet("/api/runs/{id}/execute/events", async (string id, HttpContext context, CompareService compare, CancellationToken ct) =>
+{
+    var run = compare.Get(id)?.Execution;
+    if (run is null)
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    ServerSentEvents.Prepare(context.Response);
+    var sent = 0;
+    try
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var changed = run.Changed;
+            var finished = run.Finished;
+
+            foreach (var message in run.MessagesFrom(sent))
+            {
+                await ServerSentEvents.WriteAsync(context.Response, "message", message, json, ct);
+                sent++;
+            }
+            await ServerSentEvents.WriteAsync(context.Response, "progress",
+                new { done = run.DoneBatches, total = run.TotalBatches }, json, ct);
+
+            if (finished)
+            {
+                await ServerSentEvents.WriteAsync(context.Response, "finished",
+                    new { success = run.Success, cancelled = run.Cancelled }, json, ct);
+                break;
+            }
+
+            await changed.WaitAsync(ct);
+        }
+    }
+    catch (OperationCanceledException)
+    {
+        // The browser went away. The script keeps running to its end.
+    }
 });
 
 app.MapPost("/api/runs/{id}/cancel", (string id, CompareService compare) =>
