@@ -585,36 +585,34 @@ that a hand written migration without its own transaction can leave earlier batc
 
 ### 4.3 Additional Test Results
 
-Each additional test is compared with its criterion from Section 3. The run ID points to Section 4.2, and the tests are
-counted once, in the "Additional tests" row of Section 4.1.
+Each additional test is compared with its criterion from Section 3. R-10 and R-19 ran on macOS and a Linux container, R-11
+to R-17 on the two 10,000 object databases.
 
 | Test ID | Criterion | Result (run ID, measured value, status) |
 |---|---|---|
-| SEC-01 | No plain text password | pending |
-| SEC-02 | Only `127.0.0.1` bound | pending |
-| SEC-03 | Only SELECT during extraction | pending |
-| SEC-04 | Exact names, file in folder | pending |
-| SEC-05 | Refused, no password returned | pending |
-| SEC-06 | No high or critical finding | pending |
-| PERF-01 | Median at most 30 s | pending |
-| PERF-02 | 5 times faster than DacFx | pending |
-| PERF-03 | First progress event within 1 s | pending |
-| PERF-04 | Within 30 s | pending |
-| LOAD-01 | At most 16 queries at once | pending |
-| LOAD-02 | Correct, abandoned swept | pending |
-| LOAD-03 | Failure isolated | pending |
-| LOAD-04 | Completes or rolls back | pending |
-| UAT-01 | Tasks done alone | pending |
-| UAT-02 | Tasks done alone | pending |
-| UAT-03 | Tasks done alone, ratings at least 4 | pending |
+| SEC-01 | No plain text password | R-10, 0 hits in output, files and logs. Passed |
+| SEC-02 | Only `127.0.0.1` bound | R-10, `127.0.0.1` only, even with `--urls http://0.0.0.0:5290`. Passed |
+| SEC-03 | Only SELECT during extraction | R-10, 330 batches all SELECT, 298 RPCs all `sp_reset_connection`. Passed |
+| SEC-04 | Exact names, file in folder | R-19, deployment applies, 14 of 14 objects equal, file in its folder. Passed |
+| SEC-05 | Refused, no password returned | R-10, Linux container, HTTP 400, no password returned. Passed |
+| SEC-06 | No high or critical finding | R-19, no vulnerable package, `System.Security.Cryptography.Pkcs` 8.0.2. Passed |
+| PERF-01 | Median at most 30 s | R-11, 1,578 ms (1,470 to 1,879), 225 of 225 changes. Passed |
+| PERF-02 | 5 times faster than DacFx | R-11, DacFx 16,636 ms, 10.5 times. Passed |
+| PERF-03 | First progress event within 1 s | R-12, 1 to 3 ms in 12 runs. Passed |
+| PERF-04 | Within 30 s | R-13, export 1.70 s, compare 1.88 s, 1.32 MB. Passed |
+| LOAD-01 | At most 16 queries at once | R-14, at most 16 (`--parallel` 4 and 12), 12 of 12 jobs. Passed |
+| LOAD-02 | Correct, abandoned swept | R-15, 20 of 20 correct, abandoned swept, footprint 2.4 GB to 0.7 GB. Passed |
+| LOAD-03 | Failure isolated | R-16, 3 of 12 jobs failed, 9 finished, exit 2, no crash. Passed |
+| LOAD-04 | Completes or rolls back | R-17, 10,004 objects in 88 s, grid capped at 10,000 rows. Passed |
+| UAT-01 | Tasks done alone | Not run, planned before the demo |
+| UAT-02 | Tasks done alone | Not run, planned before the demo |
+| UAT-03 | Tasks done alone, ratings at least 4 | Not run, planned before the demo |
 
 **Interpretation and next steps:**  
-_Pending, filled in after the test run._
+Every criterion that ran is met, performance with a wide margin (about ten times faster than DacFx). PERF and LOAD ran on
+the earlier candidate, the fixes change no extraction or comparison code. SEC-04 and SEC-06 passed their retest, so no
+security failure blocks the release. Next: BB-45 and UAT-01 to 03 before the demo, the open items of Section 4.2 in the
+release notes.
 
-The release decision follows the completion criteria of Section 2.1. A failed Must case, a failed security test or a missed
-NFR-04 or NFR-05 target blocks the release until fixed and retested. A failed Should case or a usability finding becomes an
-issue and is fixed before the demo or listed in the release notes as a known limitation, together with every Blocked or Not
-run test.
-
-BB-40 and FR-48 to FR-51 run only if the optional AI assistant is built. A run on SQL Server 2016 and Azure SQL would close
-the NFR-12 gap of Section 2.2.
+The release decision follows Section 2.1. A failed Must case, security test or NFR-04 or NFR-05 target blocks the release
+until fixed and retested. Other findings and every Blocked or Not run test go to the release notes as known limitations.
