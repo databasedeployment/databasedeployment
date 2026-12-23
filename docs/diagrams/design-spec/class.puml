@@ -1,0 +1,71 @@
+@startuml
+!include style.iuml
+hide empty members
+class ObjectKey <<record>> {
+  +Kind : ObjectKind
+  +Schema : string
+  +Name : string
+}
+class ObjectSnapshot {
+  +Key : ObjectKey
+  +Hash : UInt128
+  +Parts : Map<string, UInt128>
+  +Incomparable : bool
+  +IncomparableReason : string
+}
+class DatabaseSnapshot {
+  +ServerName : string
+  +DatabaseName : string
+  +Objects : Map<ObjectKey, ObjectSnapshot>
+  +CaseSensitiveNames : bool
+}
+class ObjectDiff <<record>> {
+  +Key : ObjectKey
+  +Kind : DiffKind
+  +ChangedParts : string[]
+}
+enum DiffKind {
+  Added
+  Removed
+  Changed
+  Indeterminate
+}
+class CompareResult {
+  +Source : DatabaseSnapshot
+  +Target : DatabaseSnapshot
+  +Differences : ObjectDiff[]
+  +EqualCount : int
+}
+class SchemaComparer <<static>> {
+  +Compare(source, target) : CompareResult
+}
+class SchemaDiffService {
+  +CompareAsync(source, target, options, progress) : CompareResult
+}
+class TableScriptGenerator <<static>> {
+  +Generate(result, options) : TableScriptResult
+}
+class TableScriptResult {
+  +Sql : string
+  +DataLossActions : GatedAction[]
+  +Skipped : SkippedObject[]
+}
+class ScriptExecutor <<static>> {
+  +RunAsync(connection, sql, run, ct)
+}
+class ExecutionRun {
+  +Messages
+  +TotalBatches : int
+  +Success : bool
+}
+DatabaseSnapshot "1" *-- "*" ObjectSnapshot
+ObjectSnapshot --> ObjectKey
+CompareResult "1" *-- "*" ObjectDiff
+ObjectDiff --> DiffKind
+CompareResult --> "2" DatabaseSnapshot
+SchemaComparer ..> CompareResult : creates
+SchemaDiffService ..> SchemaComparer
+TableScriptGenerator ..> CompareResult : reads
+TableScriptGenerator ..> TableScriptResult : creates
+ScriptExecutor ..> ExecutionRun : fills
+@enduml
