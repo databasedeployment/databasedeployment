@@ -126,3 +126,23 @@ risk analyzer and safe mode use. `ScriptExecutor` fills an `ExecutionRun` with m
 | UC-10 | Run comparison jobs from the CLI | FR-36 to FR-40 | CMP-06 | 3.2.3 |
 | UC-13 | Review differences in the web interface | FR-44 to FR-47 | CMP-07 | 3.2.2 |
 | UC-14 | Get AI explanations (optional, not in v1.0.0) | FR-48 to FR-51 | CMP-08 | 3.3.2 (process 9.0) |
+
+#### 3.2.2 UC-04 — Compare two databases
+
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-04 (includes UC-02, shown through UC-13) |
+| **Use case name** | Compare two databases |
+| **Related Project Plan task(s)** | T-02 to T-04, T-13 / WBS-2.2, 2.3, 3.1, 3.2, 4.1, 13.1 |
+| **Related functional requirement(s)** | FR-06 to FR-16, FR-44 to FR-47 |
+| **Actor(s)** | UT-01 Database Developer, UT-06 SQL Server |
+| **Participating components** | CMP-02, CMP-03, CMP-04, CMP-07 |
+| **Pre-condition(s)** | Source and target connections were tested in the connect dialog (UC-01). |
+| **Post-condition(s)** | The browser shows the differences, and the session data is removed when the tab closes. |
+
+![Compare sequence](images/design-spec/seq-compare.png)
+
+The browser starts a run and gets a run id back at once. Both sides are extracted in parallel, then normalized, hashed and
+compared. Progress events (`extracting`, `building`, `comparing`, `done`) and the final `result` event reach the browser over SSE.
+Closing the tab sends `dispose`, which cancels a running comparison and frees the session. On the fixture databases this run
+takes about 140 ms and returns the five documented differences.
