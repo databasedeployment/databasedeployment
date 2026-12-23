@@ -111,3 +111,18 @@ and returns a `CompareResult` with one `ObjectDiff` per difference. An object fl
 `Indeterminate` before the hashes are compared, so an unreadable object is never reported as equal (NFR-08).
 `TableScriptGenerator` reads a `CompareResult` and returns the script together with the data loss steps (`GatedAction`) that the
 risk analyzer and safe mode use. `ScriptExecutor` fills an `ExecutionRun` with messages that the web interface streams.
+
+### 3.2 Sequence or Collaboration Diagrams
+
+#### 3.2.1 Use Case Design Coverage Matrix
+
+| Use case ID | Use case name | Related functional requirement ID(s) | Participating component ID(s) | Diagram reference |
+|---|---|---|---|---|
+| UC-01 | Connect to a database | FR-01 to FR-05 | CMP-01, CMP-07 | 2.1 (connection flow inside 3.2.2) |
+| UC-02 | Extract a schema | FR-06 to FR-10 | CMP-02, CMP-03 | 3.2.2 |
+| UC-04 | Compare two databases | FR-14 to FR-16 | CMP-02 to CMP-04, CMP-07 | 3.2.2 |
+| UC-06 | Generate a deployment script | FR-18 to FR-24 | CMP-04, CMP-05, CMP-06 | 3.2.3 |
+| UC-09 | Execute a deployment script | FR-33 to FR-35 | CMP-05, CMP-07 | 3.2.4 |
+| UC-10 | Run comparison jobs from the CLI | FR-36 to FR-40 | CMP-06 | 3.2.3 |
+| UC-13 | Review differences in the web interface | FR-44 to FR-47 | CMP-07 | 3.2.2 |
+| UC-14 | Get AI explanations (optional, not in v1.0.0) | FR-48 to FR-51 | CMP-08 | 3.3.2 (process 9.0) |
