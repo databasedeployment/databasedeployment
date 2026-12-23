@@ -341,3 +341,82 @@ classes test pure functions and need none.
 | UNIT-43 | `TableHoldBackTests` | `TableScriptGenerator` | Held back steps left out |
 | UNIT-44 | `StatisticsScriptTests` | `StatisticsScript` | Statistics drop and create |
 | UNIT-45 | `SpecialIndexTests` | `SpecialIndexScript` | XML and spatial indexes |
+
+| ID | Test class | Source artifact | Covers |
+|---|---|---|---|
+| UNIT-46 | `FullTextTests` | `FullTextScriptGenerator` | Full-text objects |
+| UNIT-47 | `TypeScriptGeneratorTests` | `TypeScriptGenerator` | Types first, TYPE_ID guard |
+| UNIT-48 | `TableTypeRecreateTests` | `TypeScriptGenerator` | Table type rebuild, off by default |
+| UNIT-49 | `OtherObjectScriptTests` | Type section generators | Remaining type section |
+| UNIT-50 | `ModuleScriptGeneratorTests` | `ModuleScriptGenerator` | Create, ALTER, drop |
+| UNIT-51 | `ToAlterTests` | `ModuleScriptGenerator` | CREATE to ALTER by token |
+| UNIT-52 | `DdlTriggerScriptTests` | `ModuleScriptGenerator` | DDL triggers and state |
+| UNIT-53 | `RoleScriptGeneratorTests` | `RoleScriptGenerator` | Users, roles, members, owners |
+| UNIT-54 | `PermissionScriptGeneratorTests` | `PermissionScriptGenerator` | GRANT, DENY, REVOKE |
+| UNIT-55 | `ExtendedPropertyScriptGeneratorTests` | `ExtendedPropertyScriptGenerator` | Property procedures and levels |
+| UNIT-56 | `SettingsScriptTests` | `SettingsScriptGenerator` | Scoped settings, plan guides |
+| UNIT-57 | `DeploymentScriptBuilderTests` | `DeploymentScriptBuilder` | Transaction, header, safe mode |
+| UNIT-58 | `DeploymentSectionOrderTests` | `DeploymentScriptBuilder` | Sections outside the transaction |
+| UNIT-59 | `SelectionFilterTests` | `DeploymentScriptBuilder` | Include and exclude |
+| UNIT-60 | `BidirectionalScriptBuilderTests` | `BidirectionalScriptBuilder` | Two directions |
+| UNIT-61 | `RollbackScriptBuilderTests` | `RollbackScriptBuilder` | Exact inverse |
+| UNIT-62 | `DeploymentRiskAnalyzerTests` | `DeploymentRiskAnalyzer` | Risk classes, unknown counts risky |
+| UNIT-63 | `DeploymentWarningTests` | `DeploymentWarning` | Warning block |
+| UNIT-64 | `TriggerStatusReportTests` | `TriggerStatusReport` | Trigger states |
+| UNIT-65 | `MigrationWriterTests` | `MigrationWriter` | Naming, no overwrite |
+| UNIT-66 | `MigrationPlanTests` | `MigrationFile`, `MigrationRunner`, `SchemaFingerprint` | Pending order, checksums, drift |
+| UNIT-67 | `ScriptBatchesTests` | `ScriptBatches` | GO splitting, line numbers |
+| UNIT-68 | `ExecutionRunTests` | `ExecutionRun`, `ScriptExecutor` | Messages, cancel |
+| UNIT-69 | `JobConfigurationTests` | `JobConfiguration` | Defaults, validation, starter file |
+| UNIT-70 | `JobSelectorTests` | `JobSelector` | Selection grammar |
+| UNIT-71 | `ComparisonRunnerTests` | `ComparisonRunner` | Parallel limit, isolation, cancel |
+| UNIT-72 | `CliArgumentsTests` | `CliArguments` | Commands, options, number checks |
+| UNIT-73 | `HelpTextTests` | `HelpText` | Commands and exit codes documented |
+| UNIT-74 | `JobSourceTests` | `JobSource` | Prompt, redirected input |
+| UNIT-75 | `CliAppTests` | `CliApp` | compare, script, list, init in process |
+| UNIT-76 | `ParallelRunTests` | `CliApp` | Exit codes, print order, shared gate |
+| UNIT-77 | `ObjectPatternTests` | `ObjectPattern` | Include and exclude patterns |
+| UNIT-78 | `ServerSentEventsTests` | `ServerSentEvents`, `HostSettings` | Event format, loopback only |
+| UNIT-79 | `ConnectionEndpointTests` | Connection endpoints | Test, recent list, forget |
+| UNIT-80 | `CapabilitiesEndpointTests` | `ConnectionCapabilities` | Login methods per platform |
+| UNIT-81 | `CompareEndpointTests` | `CompareService` | SSE, cancel, dispose, sweep |
+| UNIT-82 | `ConnectDialogPageTests` | Connect dialog page | Fields, EN and TR strings |
+| UNIT-83 | `SmokeTests` | `SchemaDiff.Core` | Assembly loads |
+| UNIT-84 | `CompareViewTests` | Compare view endpoints | Change tree, renames, side-by-side detail |
+| UNIT-85 | `ScriptExecutionTests` | Risk, script and execute endpoints | Risk rows, safe mode, selection, messages, cancel, settings |
+| UNIT-86 | `ReportTests` | `ComparisonReport` | HTML and JSON reports, counts, encoding |
+| UNIT-87 | `DeploymentCommandTests` | `CliApp` (`script`, `migrate new`, snapshots) | Safe mode, selection, rollback, snapshot files, exit codes |
+| UNIT-88 | `ScriptCoverageMatrixTests` | `DeploymentScriptBuilder` | Every object kind scripted or named |
+| UNIT-89 | `MigrationHistoryExtractionTests` | Extraction of a migrated database | History table left out |
+
+UNIT-84 to UNIT-89 cover the parts merged last (web views, reports, CLI commands), with the same rules as the others.
+
+**Integration tests** run against SQL Server on both CI legs, on the fixtures or on their own database, and are skipped
+without `SCHEMADIFF_TEST_SQL`.
+
+| ID | Test class | Component | Verifies |
+|---|---|---|---|
+| IT-01 | `CatalogExtractionTests` | CMP-02 | Every query runs, every class read |
+| IT-02 | `BroadCoverageIntegrationTests` | CMP-02 to 04 | Exactly `expected.md`, no noise, each class change found |
+| IT-03 | `DeploymentRiskIntegrationTests` | CMP-05 | Row counts, blocking, trigger states |
+| IT-04 | `DeploymentScriptIntegrationTests` | CMP-05 | Safe mode, data loss, full rollback on failure, selection |
+| IT-05 | `RollbackIntegrationTests` | CMP-05 | Rollback, bidirectional script |
+| IT-06 | `SecurityDeploymentIntegrationTests` | CMP-05 | Remaining classes deploy and roll back |
+| IT-07 | `MigrationIntegrationTests` | CMP-05 | Order, checksum stop, failure stop, drift |
+| IT-08 | `SnapshotIntegrationTests` | CMP-02 | Self compare, snapshot against live |
+| IT-09 | `EndToEndCliTests` | CMP-06 | Compare, script, apply, compare again and roll back through the CLI |
+| IT-10 | `CliIntegrationTests` | CMP-06 | `script`, `migrate`, `snapshot`, `probe` and the HTML report on a real server |
+
+#### 2.4.3 Testing Tools
+
+| Tool | Version | Use |
+|---|---|---|
+| .NET SDK | 8.0.4xx (8.0.427, 8.0.428) | Build, `dotnet test` |
+| xUnit, Test SDK | 2.9.3, 17.14.1 | Framework, runner |
+| Xunit.SkippableFact | 1.5.23 | Skips without server or store |
+| coverlet.collector, ReportGenerator | 6.0.4, 5.6.3 | Coverage, merge |
+| Microsoft.AspNetCore.Mvc.Testing | 8.0.11 | In-memory web host |
+| GitHub Actions | `ci.yml` | Windows and Ubuntu matrix, `build-test` |
+| SQL Server 2022 container, LocalDB | `2022-latest` | Test servers |
+| puppeteer, headless Chrome | Node.js | Browser check |
+| `tools/SchemaDiff.Benchmark` | WBS-15.5 | 10,000 object timing, DacFx |
