@@ -273,3 +273,71 @@ the logic whose errors would give a wrong result without any error message.
 in these namespaces, the benchmark tool in `tools/SchemaDiff.Benchmark`. The white box focus is on
 `SchemaComparer` and `PermissionCheck` (unreadable never equal, NFR-08), the normalizer and the script builders. The thin front
 ends are tested for wiring, validation and exit codes.
+
+#### 2.4.2 Unit Tests and Required Mocks
+
+Each unit test class is one test ID covering all its `[Fact]` and `[Theory]` methods. Core internals are reached through
+`InternalsVisibleTo`. The doubles below let a unit test run in milliseconds, on any platform, without a server. Unlisted
+classes test pure functions and need none.
+
+| Double or data | Replaces | Why and how | Used by |
+|---|---|---|---|
+| `TestFactory`, `SnapshotParts`, CLI `Fixtures` | Real snapshots | Chosen hashes and parts, exactly one difference | UNIT-08, 18, 20, 22 to 24, 26 to 28, 31, 34, 35, 37 to 39, 41, 43 to 50, 52 to 64, 66, 71, 74 to 76, 86 to 88 |
+| Hand built catalogs | Catalog queries | Rows pass the real `SnapshotBuilder` offline | UNIT-08, 10 to 12, 14, 19, 25 to 27, 29 to 36 |
+| `FixtureCompare` | `SchemaComparer` | Generator tests cannot fail through a comparer defect | UNIT-38 to 50, 52 to 56 |
+| `FakeProtector` | Secret store | In-memory, stored value never the password | UNIT-03, 79 to 82, 84, 85 |
+| `FakeTools` | `security`, `secret-tool` | Keychain and libsecret code runs everywhere | UNIT-04 |
+| Fake scalar runner | Probe queries | Failing or missing catalog view | UNIT-09 |
+| Fake compare delegates | Comparison | Job name decides the outcome | UNIT-71, 75, 76, 86, 87 |
+| `WebAppFactory`, `FakeCompare`, `ManualClock` | Comparison and time behind the API | In-memory host, clock moved by hand for the idle sweep | UNIT-79 to 82, 84, 85 |
+| Temporary folders, closed port | Files, network | Own folder per test, `127.0.0.1,1` fails fast | UNIT-02, 03, 12, 13, 65, 66, 68, 69, 74 to 76, 79, 80, 86, 87 |
+
+`LiveDatabase` and `IntegrationDatabase` are not mocks. They create a real throwaway database for the IT classes.
+
+| ID | Test class | Source artifact | Covers |
+|---|---|---|---|
+| UNIT-01 | `SqlConnectionInfoTests` | `SqlConnectionInfo` | Login kinds, key without password |
+| UNIT-02 | `SqlServerExplorerTests` | `SqlServerExplorer` | Failed connection as one line |
+| UNIT-03 | `RecentConnectionsTests` | `RecentConnections` | Cap, forget, DPAPI |
+| UNIT-04 | `SecretStoreTests` | Secret store classes, `SecretProtectorFactory` | Keychain, libsecret |
+| UNIT-05 | `CatalogQueryTests` | `Sql` | Read-only system catalog queries |
+| UNIT-06 | `ExtractionGateTests` | `ExtractionGate` | Query limit, release, cancel |
+| UNIT-07 | `CompareProgressTests` | `CompareProgress`, `ProgressMath` | Phases, percent, ETA |
+| UNIT-08 | `PermissionCheckTests` | `PermissionCheck` | Unreadable means uncertain |
+| UNIT-09 | `CoverageProbeTests` | `CoverageProbe` | Probe list and report |
+| UNIT-10 | `SnapshotBuilderTests` | `SnapshotBuilder` | Canonical text and hashes |
+| UNIT-11 | `TableScriptWriterTests` | `TableScriptWriter` | SSMS style CREATE TABLE |
+| UNIT-12 | `SchemaDiffServiceTests` | `SchemaDiffService` | Build, compare, warnings |
+| UNIT-13 | `SnapshotFileTests` | `SnapshotFile` | Round trip, bad files refused |
+| UNIT-14 | `SnapshotCompareTests` | `SnapshotSide` | Live against file, either side |
+| UNIT-15 | `TSqlNormalizerTests` | `TSqlNormalizer` | Token rules, literals kept |
+| UNIT-16 | `NormalizerOptionMatrixTests` | `TSqlNormalizer` | Each option on and off |
+| UNIT-17 | `HashTests` | `Hash` | Determinism, part order, hex |
+| UNIT-18 | `PartHasherTests` | `PartHasher` | Part and object hash rules |
+| UNIT-19 | `HashStabilityTests` | `Hash` | Pinned values, culture |
+| UNIT-20 | `ObjectKeyTests` | `ObjectKey` | Casing comparers, type codes |
+| UNIT-21 | `ObjectKindLabelTests` | `ObjectKindLabels` | Labels map back to kinds |
+| UNIT-22 | `ObjectSnapshotTests` | `ObjectSnapshot` | Display forms, part keys |
+| UNIT-23 | `ResultModelTests` | `CompareResult`, `ExtractionReport` | Counts, lookup, blocking rules |
+| UNIT-24 | `SchemaComparerTests` | `SchemaComparer` | Five classifications, changed parts |
+| UNIT-25 | `ComparisonOptionsTests` | `SnapshotOptions` | Every ignore option |
+| UNIT-26 | `OptionCoverageGapTests` | `SnapshotOptions` | Remaining options |
+| UNIT-27 | `ChangeCatalogTests` | `ChangeCatalog` | Change tree |
+| UNIT-28 | `ChangeCatalogCaseTests` | `ChangeCatalog` | Casing-only rename as one change |
+| UNIT-29 | `RenameDetectorTests` | `RenameDetector` | Equal structure pairs only |
+| UNIT-30 | `TypeComparisonTests` | `SnapshotBuilder` | Alias and table types |
+| UNIT-31 | `TableExtrasComparisonTests` | `SnapshotBuilder` | Index extras |
+| UNIT-32 | `PartitionComparisonTests` | `SnapshotBuilder` | Partition functions and schemes |
+| UNIT-33 | `SequenceSynonymComparisonTests` | `SnapshotBuilder` | Sequences, synonyms |
+| UNIT-34 | `SecurityComparisonTests` | `SnapshotBuilder` | Principals by name |
+| UNIT-35 | `ExtendedPropertyComparisonTests` | `SnapshotBuilder` | Property scope by name |
+| UNIT-36 | `DatabaseLevelComparisonTests` | `SnapshotBuilder` | Database level objects |
+| UNIT-37 | `DependencyOrderTests` | `DependencyOrder` | Order, cycle warning |
+| UNIT-38 | `TableScriptGeneratorTests` | `TableScriptGenerator` | CREATE and DROP in key order |
+| UNIT-39 | `TableAlterScriptTests` | `TableScriptGenerator` | Column ALTER, data loss steps |
+| UNIT-40 | `AlterColumnIndexTests` | `TableScriptGenerator` | Index rebuilt around ALTER COLUMN |
+| UNIT-41 | `TableIndexConstraintTests` | `TableScriptGenerator` | Index and constraint changes |
+| UNIT-42 | `ConstraintStateScriptTests` | `TableScriptGenerator` | Disabled, untrusted constraints |
+| UNIT-43 | `TableHoldBackTests` | `TableScriptGenerator` | Held back steps left out |
+| UNIT-44 | `StatisticsScriptTests` | `StatisticsScript` | Statistics drop and create |
+| UNIT-45 | `SpecialIndexTests` | `SpecialIndexScript` | XML and spatial indexes |
