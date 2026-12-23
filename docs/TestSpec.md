@@ -456,3 +456,31 @@ median, minimum and maximum are reported.
 | PERF-04 | Export, then live against snapshot | CLI `snapshot` | Within 30 s, size recorded |
 
 A miss is analyzed with the phase timings of `CompareProgress` before any fix, then the set is repeated.
+
+### 3.3 Load/Stress Testing
+
+SchemaDiff serves one user, so multi-user load does not apply. Load matters when a pipeline compares many pairs against one
+server (FR-38) and when one backend holds several tabs.
+
+| Test ID | Case | Tool and setup | Pass criterion |
+|---|---|---|---|
+| LOAD-01 | 12 jobs, `--parallel 4 --max-queries 16`, then `--parallel 12` | Sessions sampled from `sys.dm_exec_sessions` | At most 16 queries at once, all jobs reported |
+| LOAD-02 | 20 sessions at once, half abandoned | `curl` loop, memory sampled | Results correct, abandoned swept, memory recovers |
+| LOAD-03 | `--max-queries 64` on the large pair, one server stopped mid-run | CLI, container | No crash, failure isolated (NFR-10) |
+| LOAD-04 | Script for 10,000 objects, query over 10,000 rows | Web execution view | Completes or rolls back, grid capped |
+
+### 3.4 User Acceptance Testing
+
+NFR-06 asks that SSDT users need no training. Three external users who have not seen the tool take part, one per main user
+type, in 45 minute sessions with the v1.0.0 build, the README and the fixtures. One member moderates and helps only after
+three minutes of being stuck, another takes notes.
+
+| Test ID | User | Tasks | Pass criterion |
+|---|---|---|---|
+| UAT-01 | Database developer (UT-01) | Install from the README, connect, compare in the web, script two objects, save a migration | Done alone, five differences found |
+| UAT-02 | DBA (UT-02) | Risk view on the layered fixture, execute the safe mode script, roll back | Blocking table named, target restored |
+| UAT-03 | BI developer (UT-03) | `init`, three jobs by expression, HTML report | Right jobs, exit code explained |
+
+Each user then rates two statements from 1 to 5, "I could do this without training" and "the result matched what SSDT
+would show". All three must finish their tasks and both averages must be at least 4. Every problem becomes a GitHub issue linked in
+Section 4.2. Sessions are planned between the release of v1.0.0 and the demo on 26 December.
