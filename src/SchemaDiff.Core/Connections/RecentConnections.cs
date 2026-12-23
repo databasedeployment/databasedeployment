@@ -53,9 +53,14 @@ public sealed class RecentConnections
         Load();
     }
 
-    /// <summary>Store under the application data folder of the current user, with the secret store of the platform.</summary>
+    /// <summary>
+    /// Store under the application data folder of the current user, with the secret store of the platform.
+    /// The folder is created when missing, otherwise .NET returns an empty path on a fresh Linux account
+    /// (no ~/.config yet) and the list would land in the working directory.
+    /// </summary>
     public static RecentConnections ForCurrentUser() =>
-        new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SchemaDiff", "recent.json"),
+        new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create),
+                "SchemaDiff", "recent.json"),
             SecretProtectorFactory.ForCurrentPlatform());
 
     /// <summary>Where saved passwords go, or null when this machine has no secret store and passwords are not saved.</summary>

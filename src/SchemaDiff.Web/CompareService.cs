@@ -3,9 +3,11 @@ using System.Diagnostics;
 using SchemaDiff.Core;
 using SchemaDiff.Core.Analysis;
 using SchemaDiff.Core.Connections;
+using SchemaDiff.Core.Execution;
 using SchemaDiff.Core.Extraction;
 using SchemaDiff.Core.Model;
 using SchemaDiff.Core.Normalization;
+using SchemaDiff.Core.Scripting;
 
 namespace SchemaDiff.Web;
 
@@ -17,6 +19,9 @@ public delegate Task<CompareResult> CompareRunner(
     ExtractionGate gate,
     CompareProgress progress,
     CancellationToken ct);
+
+/// <summary>Runs a script on a database. The real one is <see cref="ScriptExecutor"/>, tests pass a fake.</summary>
+public delegate Task ScriptRunner(string connectionString, string sql, ExecutionRun run, CancellationToken ct);
 
 /// <summary>
 /// State of one comparison, owned by one browser tab. The SSE stream reads it, the background
@@ -44,6 +49,26 @@ public sealed class CompareSession
     public required string Id { get; init; }
     public required string SourceLabel { get; init; }
     public required string TargetLabel { get; init; }
+
+    /// <summary>Connection of the target, kept on the server for running a script. Never sent to the browser.</summary>
+    internal string? TargetConnectionString { get; init; }
+
+    /// <summary>The script run started from this tab, the latest one when there were several.</summary>
+    public ExecutionRun? Execution { get; private set; }
+
+    /// <summary>
+    /// Starts a run unless one is still going. Two scripts on the same target at the same time
+    /// would block each other or interleave their changes.
+    /// </summary>
+    public ExecutionRun? TryStartExecution()
+    {
+        lock (_gate)
+        {
+            if (Execution is { Finished: false }) return null;
+            Execution = new ExecutionRun();
+            return Execution;
+        }
+    }
 
     public DateTimeOffset CreatedUtc { get; }
 
@@ -156,7 +181,7 @@ public sealed class CompareSession
 /// number of sessions is not limited on purpose: comparing several layers in several tabs at the
 /// same time is normal use, and a cap would throw away the result of a tab that is still open.
 /// </summary>
-public sealed class CompareService(CompareRunner? runner = null, TimeProvider? time = null)
+public sealed class CompareService(CompareRunner? runner = null, TimeProvider? time = null, ScriptRunner? scripts = null)
 {
     /// <summary>
     /// Upper limit of changes sent to the browser. When it is exceeded the result says so,
@@ -172,6 +197,7 @@ public sealed class CompareService(CompareRunner? runner = null, TimeProvider? t
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
 
     private readonly CompareRunner _runner = runner ?? RunOnServerAsync;
+    private readonly ScriptRunner _scripts = scripts ?? ScriptExecutor.RunAsync;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, CompareSession> _sessions = new();
 
@@ -218,6 +244,7 @@ public sealed class CompareService(CompareRunner? runner = null, TimeProvider? t
             Id = Guid.NewGuid().ToString("n")[..12],
             SourceLabel = source.Label,
             TargetLabel = target.Label,
+            TargetConnectionString = target.ToConnectionString(),
         };
         _sessions[session.Id] = session;
 
@@ -305,12 +332,92 @@ public sealed class CompareService(CompareRunner? runner = null, TimeProvider? t
             Unreadable(source), Unreadable(target));
     }
 
+    /// <summary>
+    /// Builds the deployment script for the selected objects and its rollback. Null when the
+    /// comparison is not finished. Safe mode holds back data loss steps unless they are allowed.
+    /// </summary>
+    public static ScriptDto? Script(CompareSession session, ScriptRequest request, string generatedAt)
+    {
+        if (session.Comparison is not { } comparison) return null;
+
+        HashSet<ObjectKey>? include = null;
+        if (request.Selection is not null)
+        {
+            include = new HashSet<ObjectKey>(comparison.Source.Objects.Comparer);
+            foreach (var item in request.Selection)
+            {
+                var kind = ObjectKindLabels.Resolve(item.ObjectType);
+                if (kind != ObjectKind.Unknown) include.Add(new ObjectKey(item.Schema, item.Name, kind));
+            }
+        }
+
+        var options = new DeploymentOptions
+        {
+            AllowDataLoss = request.AllowDataLoss,
+            IncludeDrops = request.IncludeDrops,
+            Include = include,
+            GeneratedAt = generatedAt,
+        };
+        var deployment = DeploymentScriptBuilder.Build(comparison, options);
+        var rollback = RollbackScriptBuilder.Build(comparison, deployment, options);
+
+        static GatedActionDto Gated(GatedAction a) => new(a.Table.Schema, a.Table.Name, a.Column, a.Description, a.Sql);
+
+        return new ScriptDto(
+            deployment.Sql,
+            rollback.Sql,
+            $"{comparison.Target.Database}-deploy.sql",
+            deployment.Included.Count,
+            [.. deployment.HeldBack.Select(Gated)],
+            [.. deployment.DataLossSteps.Select(Gated)],
+            [.. deployment.Skipped.Select(s => new SkippedObjectDto(
+                ObjectKindLabels.Display(s.Key.Kind), s.Key.Schema, s.Key.Name, s.Reason))],
+            [.. deployment.OutOfScope.Select(k => k.ToString())],
+            deployment.Excluded.Count,
+            deployment.BlockingCount,
+            deployment.HadDependencyCycle,
+            deployment.HasStepsOutsideTransaction,
+            deployment.IsEmpty);
+    }
+
+    /// <summary>
+    /// Runs a reviewed script on the target of the comparison in the background. The run goes on
+    /// when the browser disconnects, a deployment is never left half done because a tab closed.
+    /// Null when the comparison is unknown to the server side or a run is still going.
+    /// </summary>
+    public ExecutionRun? Execute(CompareSession session, string sql)
+    {
+        if (session.TargetConnectionString is not { } connectionString) return null;
+        var run = session.TryStartExecution();
+        if (run is null) return null;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _scripts(connectionString, sql, run, run.Token);
+            }
+            catch (Exception ex)
+            {
+                // The executor reports its own errors. This only catches what escaped it, so the
+                // stream always ends instead of waiting forever.
+                if (!run.Finished)
+                {
+                    run.Push(ExecutionMessage.Simple("error", ex.Message.Split('\n')[0].Trim()));
+                    run.Complete(success: false);
+                }
+            }
+        });
+        return run;
+    }
+
     private static string? Unreadable(ObjectSnapshot? snapshot) =>
         snapshot is { Incomparable: true } ? snapshot.IncomparableReason ?? "the definition could not be read" : null;
 
     private static CompareResultDto Map(CompareSession session, CompareResult comparison, TimeSpan duration)
     {
-        var changes = ChangeCatalog.Build(comparison);
+        var risks = DeploymentRiskAnalyzer.Analyze(comparison);
+        var changes = ChangeCatalog.Build(comparison, risks);
 
         var changeDtos = changes
             .Take(MaxChanges)
@@ -320,7 +427,9 @@ public sealed class CompareService(CompareRunner? runner = null, TimeProvider? t
                 [.. c.Children.Select(ch => new ChildChangeDto(
                     ch.Action.ToString(), ch.Category, ch.ItemType, ch.Name, ch.QualifiedName, ch.Detail))],
                 c.TargetRowCount,
-                c.Note))
+                c.Note,
+                c.Risk.ToString(),
+                c.WillBlock))
             .ToArray();
 
         var renames = RenameDetector.Detect(comparison)
@@ -341,7 +450,16 @@ public sealed class CompareService(CompareRunner? runner = null, TimeProvider? t
             warnings,
             changeDtos,
             changes.Count > MaxChanges,
-            renames);
+            renames,
+            [.. risks
+                .OrderByDescending(r => r.WillBlock)
+                .ThenByDescending(r => r.Risk)
+                .ThenBy(r => r.Table.ToString(), StringComparer.OrdinalIgnoreCase)
+                .Select(r => new TableRiskDto(
+                    r.Table.Schema, r.Table.Name, r.Risk.ToString(), r.WillBlock, r.ConditionalOnly, r.TargetRowCount,
+                    [.. r.Findings
+                        .OrderByDescending(f => f.Risk)
+                        .Select(f => new RiskFindingDto(f.Column, f.Risk.ToString(), f.Description, f.Conditional))]))]);
     }
 
     private static Task<CompareResult> RunOnServerAsync(

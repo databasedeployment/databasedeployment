@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Data.SqlClient;
 using SchemaDiff.Core.Diff;
+using SchemaDiff.Core.Execution;
 using SchemaDiff.Core.Extraction;
 using SchemaDiff.Core.Model;
 
@@ -17,6 +18,48 @@ public sealed class FakeCompare
     public ManualClock Clock { get; } = new();
 
     public ConcurrentQueue<(string Source, string Target, SnapshotOptions Options, int MaxQueries)> Calls { get; } = new();
+
+    public ConcurrentQueue<(string ConnectionString, string Sql)> Scripts { get; } = new();
+
+    /// <summary>
+    /// Stands in for running a script. A script containing FAIL ends with a SQL Server error,
+    /// one containing SLOW runs until it is cancelled, anything else completes in two batches.
+    /// </summary>
+    public async Task RunScriptAsync(string connectionString, string sql, ExecutionRun run, CancellationToken ct)
+    {
+        Scripts.Enqueue((connectionString, sql));
+        run.SetTotal(2);
+
+        if (sql.Contains("FAIL", StringComparison.Ordinal))
+        {
+            run.Push(new ExecutionMessage("error", "There is already an object named 'Customer' in the database.", 2714, 16, 6, 3));
+            run.Push(ExecutionMessage.App("fail", "The run failed.", "execFailedRollback"));
+            run.Complete(success: false);
+            return;
+        }
+
+        if (sql.Contains("SLOW", StringComparison.Ordinal))
+        {
+            run.Push(ExecutionMessage.Info("first batch"));
+            run.BatchDone();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                run.Push(ExecutionMessage.App("fail", "The run was stopped.", "execCancelledRollback"));
+                run.Complete(success: false);
+            }
+            return;
+        }
+
+        run.Push(ExecutionMessage.App("rows", "(3 rows affected)", "execRowsAffected", new() { ["n"] = "3" }));
+        run.BatchDone();
+        run.BatchDone();
+        run.Push(ExecutionMessage.App("done", "Commands completed successfully.", "execCompleted"));
+        run.Complete(success: true);
+    }
 
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _cancelled = new(StringComparer.Ordinal);
 

@@ -30,6 +30,12 @@ const state = {
   selected: null,
   view: 'tree',
 
+  // Script and execution.
+  script: null,
+  scriptTab: 'deploy',
+  execEvents: null,
+  executing: false,
+
   // Definitions panel.
   detail: null,
   detailSeq: 0,
@@ -299,6 +305,7 @@ function renderEndpoints() {
     value.textContent = connection ? `${connection.server}.${connection.database}` : t('selectConnection');
   }
   $('compareBtn').disabled = !(state.source && state.target) || Boolean(state.loading);
+  $('scriptBtn').disabled = !state.result || Boolean(state.loading);
   if (!state.result && !state.loading) {
     setStatus(state.source && state.target
       ? { key: 'pairReady', vars: { source: endpointLabel(state.source), target: endpointLabel(state.target) } }
@@ -401,9 +408,9 @@ async function compare() {
   };
 }
 
-// Options of the comparison. The settings panel fills them in, until then the server defaults apply.
+// Options of the comparison, from the settings panel.
 function compareOptions() {
-  return null;
+  return { ...settings };
 }
 
 async function cancelCompare() {
@@ -414,9 +421,11 @@ async function cancelCompare() {
 
 function showResult(result) {
   state.result = result;
+  state.script = null;
   // Like SSDT every difference starts selected, the script then deploys everything that differs.
   for (const change of result.changes) if (deployable(change)) state.checked.add(objKey(change));
   showWorkspace(true);
+  renderEndpoints();
   fillTypeFilter();
   showView('tree');
   renderAll();
@@ -626,19 +635,21 @@ function objectRow(change, renames) {
   const rename = renames.has(key)
     ? `<span class="flag rename" title="${esc(t('renameFlagTip', { other: renames.get(key) }))}">${esc(t('renameFlag'))}</span>` : '';
   const note = change.action === 'Indeterminate'
-    ? `<span class="note">${esc(t('unreadableBecause', { reason: change.note ?? '' }))}</span>` : '';
+    ? `<span class="note">${esc(t('unreadableBecause', { reason: coreText(change.note ?? '', LANG) }))}</span>` : '';
+  const warn = change.willBlock
+    ? `<button class="warn-jump" data-risk="${esc(key)}" title="${esc(t('riskJump'))}" aria-label="${esc(t('riskJump'))}">⚠</button>` : '';
 
   return `<div class="row-obj${selected}${dim}" data-key="${esc(key)}" tabindex="-1">
     <span class="c-type ind-2"><span class="caret" data-expand="${esc(key)}">${expandable ? (open ? '▾' : '▸') : ''}</span></span>
     <span class="c-name">${change.action === 'Delete' ? '' : name}${change.action === 'Add' ? rename : ''}</span>
     <span class="c-mid">${box}<span class="act ${change.action}" title="${esc(t('action' + change.action))}">${ACTION_ICON[change.action]}</span></span>
-    <span class="c-name">${change.action === 'Add' ? '' : name}${change.action === 'Delete' ? rename : ''}${note}</span>
+    <span class="c-name">${change.action === 'Add' ? '' : name}${change.action === 'Delete' ? rename : ''}${note}${warn}</span>
   </div>`;
 }
 
 function childRow(child) {
   const name = esc(child.qualifiedName);
-  const detail = child.detail ? `<span class="child-detail">${esc(child.detail)}</span>` : '';
+  const detail = child.detail ? `<span class="child-detail">${esc(coreText(child.detail, LANG))}</span>` : '';
   return `<div class="row-child">
     <span class="c-type ind-4">${esc(typeLabel(child.itemType))}</span>
     <span class="c-name">${child.action === 'Delete' ? '' : name}</span>
@@ -660,6 +671,11 @@ function markMixedBoxes() {
 
 function onTreeClick(e) {
   const target = e.target;
+
+  if (target.dataset.risk) {
+    jumpToRisk(target.dataset.risk);
+    return;
+  }
 
   if (target.dataset.pickGroup !== undefined) {
     const key = target.dataset.pickGroup;
@@ -760,10 +776,13 @@ function renderSummary() {
     notices.push(`<p class="warn">${esc(t('indeterminateNotice', { n: num(r.indeterminateCount) }))}</p>`);
   if (r.renames.length)
     notices.push(`<p class="warn">${esc(t('renameNotice', { n: num(r.renames.length) }))}</p>`);
-  for (const w of r.warnings) notices.push(`<p>${esc(w)}</p>`);
+  for (const w of r.warnings) notices.push(`<p>${esc(coreText(w, LANG))}</p>`);
   $('noticeBar').innerHTML = notices.join('');
   $('noticeBar').hidden = notices.length === 0;
   $('renameCount').textContent = num(r.renames.length);
+  const blocking = r.risks.filter((x) => x.willBlock).length;
+  $('blockCount').textContent = num(blocking);
+  $('blockCount').classList.toggle('zero', blocking === 0);
 }
 
 function renderRenames() {
@@ -791,6 +810,10 @@ function showView(view) {
   $('treeWrap').hidden = view !== 'tree';
   $('gridhead').hidden = view !== 'tree';
   $('renameWrap').hidden = view !== 'renames';
+  $('riskWrap').hidden = view !== 'risks';
+  // The definitions panel belongs to the tree, the other views get the whole height.
+  $('workspace').classList.toggle('single', view !== 'tree');
+  if (view === 'risks') loadGated();
 }
 
 function renderAll() {
@@ -798,6 +821,7 @@ function renderAll() {
   renderTree();
   markMixedBoxes();
   renderRenames();
+  renderRisks();
 }
 
 // ================= definitions panel =================
@@ -915,6 +939,351 @@ function gotoHunk(index) {
   updateDiffNav();
 }
 
+// ================= deployment risk =================
+
+const RISK_KEYS = { Safe: 'riskSafe', InPlace: 'riskInPlace', BlockedIfNotEmpty: 'riskBlocked', DataLoss: 'riskDataLoss' };
+
+function renderRisks() {
+  const risks = state.result?.risks ?? [];
+  if (risks.length === 0) {
+    $('riskTable').innerHTML = `<p class="missing">${esc(t('noTableRisks'))}</p>`;
+    return;
+  }
+  $('riskTable').innerHTML = `<table class="grid risks">
+    <thead><tr><th>${esc(t('table'))}</th><th>${esc(t('riskLevel'))}</th><th class="num">${esc(t('targetRows'))}</th>
+      <th>${esc(t('riskOutcome'))}</th><th>${esc(t('findings'))}</th></tr></thead>
+    <tbody>${risks.map((r) => `<tr class="${r.willBlock ? 'blocks' : ''}" data-risk-row="${esc(`Table|${r.schema}|${r.name}`)}">
+      <td class="mono"><a href="#" data-goto="${esc(`Table|${r.schema}|${r.name}`)}">${esc(r.schema)}.${esc(r.name)}</a></td>
+      <td><span class="level ${r.risk}">${esc(t(RISK_KEYS[r.risk] ?? 'riskSafe'))}</span></td>
+      <td class="num">${r.rows === null ? esc(t('unknownRows')) : num(r.rows)}</td>
+      <td>${esc(t(r.willBlock ? (r.conditionalOnly ? 'outcomeMayFail' : 'outcomeBlocks') : 'outcomeOk'))}</td>
+      <td><ul class="findings">${r.findings.map((f) => `<li><span class="level ${f.risk}"></span>
+        <b>${esc(uiLabel(f.column, LANG))}</b> ${esc(coreText(f.description, LANG))}</li>`).join('')}</ul></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+function jumpToRisk(key) {
+  showView('risks');
+  const row = $('riskTable').querySelector(`[data-risk-row="${CSS.escape(key)}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('flash');
+  setTimeout(() => row.classList.remove('flash'), 1500);
+}
+
+// The steps safe mode holds back, or with safe mode off the data loss steps the script will run.
+// They come from the same builder as the script, for the current selection.
+async function loadGated() {
+  if (!state.result || !state.runId) return;
+  const safe = $('safeMode').checked;
+  $('gatedList').innerHTML = `<p class="hint pad">${esc(t('loading'))}</p>`;
+  const script = await requestScript(!safe, true);
+  if (!script) { $('gatedList').innerHTML = `<p class="hint pad">${esc(t('scriptFailed'))}</p>`; return; }
+
+  const steps = safe ? script.heldBack : script.dataLossSteps;
+  const intro = safe ? t('heldBackIntro', { n: num(steps.length) }) : t('dataLossIntro', { n: num(steps.length) });
+  $('gatedList').innerHTML = `<p class="hint pad">${esc(intro)}</p>` + (steps.length === 0 ? '' :
+    `<table class="grid"><thead><tr><th>${esc(t('table'))}</th><th>${esc(t('column'))}</th><th>${esc(t('step'))}</th><th>SQL</th></tr></thead>
+     <tbody>${steps.map((g) => `<tr><td class="mono">${esc(g.schema)}.${esc(g.table)}</td><td class="mono">${esc(uiLabel(g.column, LANG))}</td>
+       <td>${esc(coreText(g.description, LANG))}</td><td class="mono sql">${esc(g.sql)}</td></tr>`).join('')}</tbody></table>`);
+}
+
+// ================= settings =================
+
+// The comparison options of the SSDT Schema Compare dialog that SchemaDiff applies. They are kept in
+// this browser, so every viewer has their own.
+const OPTION_GROUPS = [
+  { key: 'optGroupText', options: ['ignoreWhitespace', 'ignoreComments', 'ignoreKeywordCasing', 'ignoreSemicolons'] },
+  { key: 'optGroupTables', options: ['ignoreColumnOrder', 'ignoreCollation', 'ignoreIdentitySeed', 'ignoreIdentityIncrement'] },
+  { key: 'optGroupIndexes', options: ['ignoreIndexPhysical', 'ignoreFillFactor', 'ignoreIndexPadding', 'ignoreDataCompression'] },
+  { key: 'optGroupModules', options: ['ignoreAnsiNulls', 'ignoreQuotedIdentifiers', 'ignoreDmlTriggerState'] },
+  { key: 'optGroupNames', options: ['ignoreSystemNamedConstraints', 'caseSensitiveNames', 'caseSensitiveColumnNames'] },
+];
+
+const DEFAULT_SETTINGS = {
+  ignoreWhitespace: true, ignoreComments: true, ignoreKeywordCasing: false, ignoreSemicolons: false,
+  ignoreColumnOrder: false, ignoreCollation: false, ignoreIdentitySeed: false, ignoreIdentityIncrement: false,
+  ignoreIndexPhysical: false, ignoreFillFactor: true, ignoreIndexPadding: false, ignoreDataCompression: false,
+  ignoreAnsiNulls: true, ignoreQuotedIdentifiers: true, ignoreDmlTriggerState: false,
+  ignoreSystemNamedConstraints: true, caseSensitiveNames: false, caseSensitiveColumnNames: false,
+  maxQueries: 16,
+};
+
+// Unknown or broken stored values fall back to the defaults, a stale browser never sends nonsense.
+function loadSettings() {
+  try {
+    const stored = JSON.parse(readSetting('options') ?? '{}');
+    const merged = { ...DEFAULT_SETTINGS };
+    for (const key of Object.keys(DEFAULT_SETTINGS))
+      if (typeof stored[key] === typeof DEFAULT_SETTINGS[key]) merged[key] = stored[key];
+    merged.maxQueries = Math.max(1, Math.min(64, Math.round(merged.maxQueries)));
+    return merged;
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+let settings = loadSettings();
+
+function openSettings() {
+  renderSettings(settings);
+  $('settingsScrim').hidden = false;
+  $('settingsDialog').hidden = false;
+}
+
+function closeSettings() {
+  $('settingsScrim').hidden = true;
+  $('settingsDialog').hidden = true;
+}
+
+function renderSettings(values) {
+  $('settingsBody').innerHTML = OPTION_GROUPS.map((group) => `
+    <fieldset class="opt-group"><legend>${esc(t(group.key))}</legend>
+      ${group.options.map((o) => `<label class="check opt"><input type="checkbox" data-option="${o}" ${values[o] ? 'checked' : ''}>
+        <span>${esc(t(`opt_${o}`))}</span></label>`).join('')}
+    </fieldset>`).join('') + `
+    <fieldset class="opt-group"><legend>${esc(t('optGroupServer'))}</legend>
+      <label class="row"><span>${esc(t('opt_maxQueries'))}</span>
+        <input type="number" class="input" id="optMaxQueries" min="1" max="64" value="${values.maxQueries}"></label>
+    </fieldset>`;
+}
+
+function saveSettings() {
+  const next = { ...settings };
+  for (const box of $('settingsBody').querySelectorAll('[data-option]')) next[box.dataset.option] = box.checked;
+  next.maxQueries = Math.max(1, Math.min(64, parseInt($('optMaxQueries').value, 10) || DEFAULT_SETTINGS.maxQueries));
+  settings = next;
+  writeSetting('options', JSON.stringify(settings));
+  closeSettings();
+  if (state.result) setStatus({ key: 'settingsChanged' });
+}
+
+// ================= script =================
+
+function selectionPayload() {
+  const deployableCount = state.result.changes.filter(deployable).length;
+  // A truncated list cannot name every object. With everything ticked the server takes all differences.
+  if (state.result.truncated && state.checked.size === deployableCount) return null;
+  return [...state.checked].map((key) => {
+    const [objectType, schema, ...name] = key.split('|');
+    return { objectType, schema, name: name.join('|') };
+  });
+}
+
+async function requestScript(allowDataLoss, includeDrops) {
+  try {
+    const response = await fetch(`/api/runs/${state.runId}/script`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ allowDataLoss, includeDrops, selection: selectionPayload() }),
+    });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+function openScript() {
+  if (!state.result) return;
+  $('scriptSafe').checked = $('safeMode').checked;
+  $('scriptScrim').hidden = false;
+  $('scriptDialog').hidden = false;
+  showScriptTab('deploy');
+  generateScript();
+}
+
+function closeScript() {
+  $('scriptScrim').hidden = true;
+  $('scriptDialog').hidden = true;
+}
+
+async function generateScript() {
+  state.script = null;
+  $('scriptInfo').innerHTML = `<span class="hint">${esc(t('generating'))}</span>`;
+  $('scriptCode').innerHTML = '';
+  const script = await requestScript(!$('scriptSafe').checked, $('scriptDrops').checked);
+  if (!script) { $('scriptInfo').innerHTML = `<span class="error">${esc(t('scriptFailed'))}</span>`; return; }
+  state.script = script;
+  renderScript();
+}
+
+function activeSql() {
+  if (!state.script) return '';
+  return state.scriptTab === 'rollback' ? state.script.rollbackSql : state.script.sql;
+}
+
+// Very large scripts are shown without highlighting, so the page stays responsive.
+const HIGHLIGHT_LIMIT = 400_000;
+
+function renderScript() {
+  const s = state.script;
+  if (!s) return;
+  const chips = [
+    `<span class="chip">${esc(t('scriptObjects', { n: num(s.includedCount) }))}</span>`,
+    s.heldBack.length ? `<span class="chip change">${esc(t('scriptHeldBack', { n: num(s.heldBack.length) }))}</span>` : '',
+    s.dataLossSteps.length ? `<span class="chip delete">${esc(t('scriptDataLoss', { n: num(s.dataLossSteps.length) }))}</span>` : '',
+    s.blockingCount ? `<span class="chip delete">${esc(t('scriptBlocking', { n: num(s.blockingCount) }))}</span>` : '',
+    s.skipped.length ? `<span class="chip">${esc(t('scriptSkipped', { n: num(s.skipped.length) }))}</span>` : '',
+    s.excludedCount ? `<span class="chip">${esc(t('scriptExcluded', { n: num(s.excludedCount) }))}</span>` : '',
+    s.hasStepsOutsideTransaction ? `<span class="chip">${esc(t('scriptOutsideTx'))}</span>` : '',
+    s.hadDependencyCycle ? `<span class="chip change">${esc(t('scriptCycle'))}</span>` : '',
+  ].join('');
+  $('scriptInfo').innerHTML = s.isEmpty ? `<span class="hint">${esc(t('scriptEmpty'))}</span> ${chips}` : chips;
+
+  const sql = activeSql();
+  const lines = sql.split('\n');
+  const html = sql.length <= HIGHLIGHT_LIMIT ? highlightLines(lines) : lines.map((l) => esc(l));
+  $('scriptCode').innerHTML = html.map((line, i) =>
+    `<div class="cline"><span class="ln">${i + 1}</span><span class="code">${line || '&nbsp;'}</span></div>`).join('');
+  syncRunButtons();
+}
+
+function showScriptTab(tab) {
+  state.scriptTab = tab;
+  for (const b of document.querySelectorAll('.stab')) b.classList.toggle('active', b.dataset.tab === tab);
+  $('scriptCode').hidden = tab === 'messages';
+  $('execMessages').hidden = tab !== 'messages';
+  $('scriptInfo').hidden = tab === 'messages';
+  if (tab !== 'messages') renderScript();
+  syncRunButtons();
+}
+
+function syncRunButtons() {
+  const onScript = state.scriptTab !== 'messages';
+  $('copyBtn').hidden = !onScript;
+  $('downloadBtn').hidden = !onScript;
+  $('runBtn').hidden = !onScript || state.executing;
+  $('runBtn').disabled = !state.script || state.script.isEmpty;
+  $('runBtn').textContent = t(state.scriptTab === 'rollback' ? 'runRollback' : 'runOnTarget');
+  $('execCancelBtn').hidden = !state.executing;
+}
+
+async function copyScript() {
+  try {
+    await navigator.clipboard.writeText(activeSql());
+    $('execStatus').textContent = t('copied');
+  } catch {
+    $('execStatus').textContent = t('copyFailed');
+  }
+}
+
+function downloadScript() {
+  const name = state.scriptTab === 'rollback'
+    ? state.script.fileName.replace(/-deploy\.sql$/, '-rollback.sql') : state.script.fileName;
+  const url = URL.createObjectURL(new Blob([activeSql()], { type: 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ================= execution =================
+
+function confirmRun() {
+  const rollback = state.scriptTab === 'rollback';
+  $('confirmTarget').textContent = t(rollback ? 'confirmRollbackTarget' : 'confirmTarget', { target: state.result.targetLabel });
+  $('confirmText').textContent = t(state.script.heldBack.length && !rollback ? 'confirmTextHeld' : 'confirmText',
+    { n: num(state.script.heldBack.length) });
+  $('confirmScrim').hidden = false;
+  $('confirmDialog').hidden = false;
+  $('confirmNo').focus();
+}
+
+function closeConfirm() {
+  $('confirmScrim').hidden = true;
+  $('confirmDialog').hidden = true;
+}
+
+async function runScript() {
+  closeConfirm();
+  const sql = activeSql();
+  $('execMessages').innerHTML = '';
+  showScriptTab('messages');
+
+  let response;
+  try {
+    response = await fetch(`/api/runs/${state.runId}/execute`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sql }),
+    });
+  } catch (error) {
+    appendMessage({ kind: 'error', text: error.message });
+    return;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    appendMessage({ kind: 'error', text: data.error ?? t('runFailed') });
+    return;
+  }
+
+  state.executing = true;
+  $('execDot').hidden = false;
+  $('recompareBtn').hidden = true;
+  setExecStatus(t('runStarted', { target: state.result.targetLabel }), 'busy');
+  syncRunButtons();
+
+  const events = new EventSource(`/api/runs/${state.runId}/execute/events`);
+  state.execEvents = events;
+  let done = false;
+  events.addEventListener('message', (e) => appendMessage(JSON.parse(e.data)));
+  events.addEventListener('progress', (e) => {
+    const p = JSON.parse(e.data);
+    if (!done && p.total) setExecStatus(t('runProgress', { done: num(p.done), total: num(p.total) }), 'busy');
+  });
+  events.addEventListener('finished', (e) => {
+    done = true;
+    events.close();
+    const f = JSON.parse(e.data);
+    finishRun(f.success ? 'runSucceeded' : f.cancelled ? 'runCancelled' : 'runFailed', f.success ? 'ok' : 'error');
+  });
+  events.onerror = () => {
+    if (done) return;
+    events.close();
+    finishRun('runLost', 'error');
+  };
+}
+
+function finishRun(key, kind) {
+  state.executing = false;
+  $('execDot').hidden = true;
+  setExecStatus(t(key), kind);
+  // The database has changed, the comparison on screen no longer describes it.
+  $('recompareBtn').hidden = false;
+  syncRunButtons();
+}
+
+function setExecStatus(text, kind) {
+  $('execStatus').textContent = text;
+  $('execStatus').className = `exec-status ${kind}`;
+}
+
+async function cancelRun() {
+  await fetch(`/api/runs/${state.runId}/execute/cancel`, { method: 'POST' }).catch(() => {});
+}
+
+// One line of the Messages tab in the SSMS form. Texts of SchemaDiff itself carry a translation key,
+// messages of SQL Server are shown as they are.
+function appendMessage(m) {
+  const box = $('execMessages');
+  let html;
+  if (m.kind === 'result') {
+    html = `<div class="msg-grid"><table class="grid"><thead><tr>${m.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${m.rows.slice(0, 200).map((row) => `<tr>${row.map((v) => `<td class="mono">${v === null ? '<i>NULL</i>' : esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      ${m.rows.length > 200 || m.truncated ? `<p class="hint">${esc(t('gridLimited', { n: num(Math.min(m.rows.length, 200)) }))}</p>` : ''}</div>`;
+  } else {
+    const text = m.translationKey && hasKey(m.translationKey) ? t(m.translationKey, m.variables ?? undefined) : m.text;
+    const head = m.number && m.kind === 'error'
+      ? `<div class="msg-head">${esc(t('msgHeader', { number: m.number, level: m.level ?? 0, state: m.state ?? 0, line: m.line ?? 0 }))}</div>` : '';
+    html = `<div class="msg ${esc(m.kind)}">${head}${esc(text)}</div>`;
+  }
+  box.insertAdjacentHTML('beforeend', html);
+  box.scrollTop = box.scrollHeight;
+}
+
+function recompare() {
+  closeScript();
+  compare();
+}
+
 // ================= splitter =================
 
 // Dragging the bar between the tree and the definitions moves the space between them.
@@ -971,6 +1340,42 @@ $('renameWrap').addEventListener('click', (e) => {
   selectObject(key);
 });
 
+$('scriptBtn').addEventListener('click', openScript);
+$('scriptClose').addEventListener('click', closeScript);
+$('scriptRegenerate').addEventListener('click', generateScript);
+$('scriptSafe').addEventListener('change', () => { $('safeMode').checked = $('scriptSafe').checked; generateScript(); });
+$('scriptDrops').addEventListener('change', generateScript);
+for (const tab of document.querySelectorAll('.stab')) tab.addEventListener('click', () => showScriptTab(tab.dataset.tab));
+$('copyBtn').addEventListener('click', copyScript);
+$('downloadBtn').addEventListener('click', downloadScript);
+$('runBtn').addEventListener('click', confirmRun);
+$('confirmNo').addEventListener('click', closeConfirm);
+$('confirmScrim').addEventListener('click', closeConfirm);
+$('confirmYes').addEventListener('click', runScript);
+$('execCancelBtn').addEventListener('click', cancelRun);
+$('recompareBtn').addEventListener('click', recompare);
+$('safeMode').addEventListener('change', loadGated);
+$('riskWrap').addEventListener('click', (e) => {
+  const key = e.target.dataset.goto;
+  if (!key) return;
+  e.preventDefault();
+  showView('tree');
+  selectObject(key);
+});
+
+$('settingsBtn').addEventListener('click', openSettings);
+$('settingsClose').addEventListener('click', closeSettings);
+$('settingsScrim').addEventListener('click', closeSettings);
+$('settingsSave').addEventListener('click', saveSettings);
+$('settingsReset').addEventListener('click', () => renderSettings(DEFAULT_SETTINGS));
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('confirmDialog').hidden) closeConfirm();
+  else if (!$('settingsDialog').hidden) closeSettings();
+  else if (!$('scriptDialog').hidden) closeScript();
+});
+
 $('prevDiff').addEventListener('click', () => gotoHunk(state.hunkIndex - 1));
 $('nextDiff').addEventListener('click', () => gotoHunk(state.hunkIndex + 1));
 $('showCanonical').addEventListener('change', renderDetail);
@@ -998,7 +1403,10 @@ $('langBtn').addEventListener('click', () => {
     renderAll();
     renderDetail();
     setStatus({ key: 'resultLine', vars: resultVars(state.result) });
+    if (state.view === 'risks') loadGated();
   }
+  if (!$('settingsDialog').hidden) renderSettings(settings);
+  if (state.script) { renderScript(); syncRunButtons(); }
   renderLoading();
 });
 

@@ -156,13 +156,72 @@ public sealed partial class ConnectDialogPageTests : IClassFixture<WebAppFactory
     }
 
     [Fact]
-    public async Task Only_the_language_is_kept_in_browser_storage()
+    public async Task Only_the_language_and_the_comparison_settings_are_kept_in_browser_storage()
     {
         var script = await _client.GetStringAsync("/app.js");
 
-        var written = WrittenSetting().Matches(script).Select(m => m.Groups[1].Value).Distinct();
-        Assert.Equal(["lang"], written);
+        // Connections and passwords never go to browser storage, only these two preferences do.
+        var written = WrittenSetting().Matches(script).Select(m => m.Groups[1].Value).Distinct().Order();
+        Assert.Equal(["lang", "options"], written);
         Assert.Single(SetItem().Matches(script));
+    }
+
+    [Theory]
+    [InlineData("execNoStatements")]
+    [InlineData("execRowAffected")]
+    [InlineData("execRowsAffected")]
+    [InlineData("execCompleted")]
+    [InlineData("execCompletionTime")]
+    [InlineData("execFailedRollback")]
+    [InlineData("execCancelledRollback")]
+    public async Task Every_message_key_of_the_script_executor_is_translated(string key)
+    {
+        // The keys ScriptExecutor puts on its own messages. They must exist in both languages.
+        var localization = await _client.GetStringAsync("/localization.js");
+
+        Assert.Equal(2, Regex.Matches(localization, $@"\b{key}: '").Count);
+    }
+
+    [Theory]
+    [InlineData("scriptBtn")]
+    [InlineData("settingsBtn")]
+    [InlineData("settingsDialog")]
+    [InlineData("riskWrap")]
+    [InlineData("safeMode")]
+    [InlineData("scriptDialog")]
+    [InlineData("scriptSafe")]
+    [InlineData("execMessages")]
+    [InlineData("runBtn")]
+    [InlineData("confirmDialog")]
+    [InlineData("execCancelBtn")]
+    public async Task The_page_has_the_risk_settings_and_script_views(string id)
+    {
+        var html = await _client.GetStringAsync("/");
+
+        Assert.Contains($"id=\"{id}\"", html);
+    }
+
+    [Fact]
+    public async Task The_script_view_uses_the_script_and_execution_endpoints()
+    {
+        var script = await _client.GetStringAsync("/app.js");
+
+        Assert.Contains("/api/runs/${state.runId}/script", script);
+        Assert.Contains("/api/runs/${state.runId}/execute`", script);
+        Assert.Contains("new EventSource(`/api/runs/${state.runId}/execute/events`)", script);
+        Assert.Contains("/api/runs/${state.runId}/execute/cancel", script);
+    }
+
+    [Fact]
+    public async Task Every_comparison_option_of_the_backend_is_in_the_settings_panel()
+    {
+        var script = await _client.GetStringAsync("/app.js");
+
+        foreach (var property in typeof(CompareOptionsDto).GetProperties())
+        {
+            var name = char.ToLowerInvariant(property.Name[0]) + property.Name[1..];
+            Assert.Contains($"{name}: ", script);
+        }
     }
 
     private static string Block(string localization, string language)

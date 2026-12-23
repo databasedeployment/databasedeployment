@@ -62,6 +62,55 @@ const I18N = {
     metaOnlyDiff: 'The CREATE texts are the same. The difference is in a part the CREATE does not show, so the canonical text is displayed.',
     cannotCompare: 'This object could not be compared.',
     cannotCompareHint: 'It is reported as indeterminate and left out of the script. Grant VIEW DEFINITION or check that the module is not encrypted.',
+    generateScript: 'Generate script', settings: 'Comparison settings', tabRisks: 'Deployment risk',
+    riskJump: 'This change loses data or stops the deployment. Show the risk.',
+    safeMode: 'Safe mode', safeModeHint: 'Steps that lose data or fail on a table with rows are left out of the script and listed.',
+    heldBackTitle: 'Steps that need attention', noTableRisks: 'No table is changed, there is no deployment risk.',
+    table: 'Table', column: 'Column', step: 'Step', findings: 'Findings', riskLevel: 'Risk', targetRows: 'Rows on target',
+    riskOutcome: 'Outcome', unknownRows: 'unknown',
+    riskSafe: 'Safe', riskInPlace: 'In place', riskBlocked: 'Fails with rows', riskDataLoss: 'Data loss',
+    outcomeOk: 'Deploys', outcomeBlocks: 'Loses data or stops', outcomeMayFail: 'May fail, depends on the data',
+    heldBackIntro: 'Safe mode holds back {n} steps. They are listed in the script header and are not run.',
+    dataLossIntro: 'Safe mode is off. The script runs {n} steps that lose data or fail on a table with rows.',
+    settingsTitle: 'Comparison settings', settingsStored: 'Kept in this browser only.', settingsReset: 'Reset to defaults',
+    save: 'Save', settingsChanged: 'Settings saved. Compare again to apply them.',
+    optGroupText: 'Module text', optGroupTables: 'Tables', optGroupIndexes: 'Indexes', optGroupModules: 'Modules and triggers',
+    optGroupNames: 'Names and constraints', optGroupServer: 'Server load',
+    opt_ignoreWhitespace: 'Ignore whitespace', opt_ignoreComments: 'Ignore comments',
+    opt_ignoreKeywordCasing: 'Ignore keyword casing', opt_ignoreSemicolons: 'Ignore semicolons',
+    opt_ignoreColumnOrder: 'Ignore column order', opt_ignoreCollation: 'Ignore collation',
+    opt_ignoreIdentitySeed: 'Ignore identity seed', opt_ignoreIdentityIncrement: 'Ignore identity increment',
+    opt_ignoreIndexPhysical: 'Ignore index physical options', opt_ignoreFillFactor: 'Ignore fill factor',
+    opt_ignoreIndexPadding: 'Ignore index padding', opt_ignoreDataCompression: 'Ignore data compression',
+    opt_ignoreAnsiNulls: 'Ignore ANSI_NULLS', opt_ignoreQuotedIdentifiers: 'Ignore QUOTED_IDENTIFIER',
+    opt_ignoreDmlTriggerState: 'Ignore enabled or disabled state of triggers',
+    opt_ignoreSystemNamedConstraints: 'Ignore system generated constraint names',
+    opt_caseSensitiveNames: 'Report casing differences of object names',
+    opt_caseSensitiveColumnNames: 'Report casing differences of column names',
+    opt_maxQueries: 'Catalog queries at the same time',
+    scriptTitle: 'Deployment script', includeDrops: 'Drop objects missing in the source', regenerate: 'Generate again',
+    tabDeploy: 'Deployment', tabRollback: 'Rollback', tabMessages: 'Messages',
+    generating: 'generating…', scriptFailed: 'The script could not be generated.',
+    scriptEmpty: 'Nothing to deploy for the selection.',
+    scriptObjects: '{n} objects', scriptHeldBack: '{n} held back by safe mode', scriptDataLoss: '{n} data loss steps',
+    scriptBlocking: '{n} tables still at risk', scriptSkipped: '{n} not scripted, see the header',
+    scriptExcluded: '{n} left out by the selection', scriptOutsideTx: 'some steps run outside the transaction',
+    scriptCycle: 'objects reference each other in a cycle, check the order',
+    copy: 'Copy', download: 'Download', copied: 'Copied to the clipboard.', copyFailed: 'The browser did not allow copying.',
+    runOnTarget: 'Run on target…', runRollback: 'Run rollback on target…', stopRun: 'Stop', compareAgain: 'Compare again',
+    confirmTitle: 'Run on the database?', confirmRun: 'Yes, run it',
+    confirmTarget: 'The deployment script changes {target}.', confirmRollbackTarget: 'The rollback script changes {target}.',
+    confirmText: 'It runs in one transaction. When a step fails everything in that transaction is rolled back.',
+    confirmTextHeld: 'It runs in one transaction. Safe mode held back {n} steps, they are not part of the run.',
+    runStarted: 'Running on {target}…', runProgress: 'batch {done} of {total}',
+    runSucceeded: 'The script completed.', runFailed: 'The script failed. See the messages.',
+    runCancelled: 'The run was stopped.', runLost: 'The connection to the backend was lost. The run goes on on the server.',
+    msgHeader: 'Msg {number}, Level {level}, State {state}, Line {line}', gridLimited: 'Only the first {n} rows are shown.',
+    execNoStatements: '(Nothing to run, the script is empty.)', execRowAffected: '(1 row affected)',
+    execRowsAffected: '({n} rows affected)', execCompleted: 'Commands completed successfully.',
+    execCompletionTime: 'Completion time: {time}',
+    execFailedRollback: 'The run failed. The open transaction was rolled back, earlier committed steps such as schema creation may remain.',
+    execCancelledRollback: 'The run was stopped. The open transaction was rolled back, earlier committed steps such as schema creation may remain.',
   },
   tr: {
     pageTitle: 'Şema Karşılaştırma',
@@ -122,6 +171,55 @@ const I18N = {
     metaOnlyDiff: 'CREATE metinleri aynı. Fark CREATE metninde görünmeyen bir bölümde, bu yüzden kanonik metin gösteriliyor.',
     cannotCompare: 'Bu nesne karşılaştırılamadı.',
     cannotCompareHint: 'Belirsiz olarak raporlanır ve scripte alınmaz. VIEW DEFINITION izni verin veya modülün şifreli olmadığını kontrol edin.',
+    generateScript: 'Script oluştur', settings: 'Karşılaştırma ayarları', tabRisks: 'Dağıtım riski',
+    riskJump: 'Bu değişiklik veri kaybettirir veya dağıtımı durdurur. Riski göster.',
+    safeMode: 'Güvenli mod', safeModeHint: 'Veri kaybettiren veya dolu tabloda başarısız olan adımlar scripte alınmaz ve listelenir.',
+    heldBackTitle: 'Dikkat gerektiren adımlar', noTableRisks: 'Hiçbir tablo değişmiyor, dağıtım riski yok.',
+    table: 'Tablo', column: 'Kolon', step: 'Adım', findings: 'Bulgular', riskLevel: 'Risk', targetRows: 'Hedefteki satır',
+    riskOutcome: 'Sonuç', unknownRows: 'bilinmiyor',
+    riskSafe: 'Güvenli', riskInPlace: 'Yerinde', riskBlocked: 'Satır varsa başarısız', riskDataLoss: 'Veri kaybı',
+    outcomeOk: 'Dağıtılır', outcomeBlocks: 'Veri kaybı veya durma', outcomeMayFail: 'Veriye bağlı olarak başarısız olabilir',
+    heldBackIntro: 'Güvenli mod {n} adımı bekletiyor. Bu adımlar script başlığında listelenir ve çalıştırılmaz.',
+    dataLossIntro: 'Güvenli mod kapalı. Script veri kaybettiren veya dolu tabloda başarısız olan {n} adımı çalıştırır.',
+    settingsTitle: 'Karşılaştırma ayarları', settingsStored: 'Yalnızca bu tarayıcıda saklanır.', settingsReset: 'Varsayılanlara dön',
+    save: 'Kaydet', settingsChanged: 'Ayarlar kaydedildi. Uygulamak için yeniden karşılaştırın.',
+    optGroupText: 'Modül metni', optGroupTables: 'Tablolar', optGroupIndexes: 'İndeksler', optGroupModules: 'Modüller ve tetikleyiciler',
+    optGroupNames: 'Adlar ve kısıtlar', optGroupServer: 'Sunucu yükü',
+    opt_ignoreWhitespace: 'Boşlukları yok say', opt_ignoreComments: 'Yorumları yok say',
+    opt_ignoreKeywordCasing: 'Anahtar kelime büyük/küçük harfini yok say', opt_ignoreSemicolons: 'Noktalı virgülleri yok say',
+    opt_ignoreColumnOrder: 'Kolon sırasını yok say', opt_ignoreCollation: 'Collation farkını yok say',
+    opt_ignoreIdentitySeed: 'Identity başlangıç değerini yok say', opt_ignoreIdentityIncrement: 'Identity artış değerini yok say',
+    opt_ignoreIndexPhysical: 'İndeks fiziksel seçeneklerini yok say', opt_ignoreFillFactor: 'Fill factor değerini yok say',
+    opt_ignoreIndexPadding: 'İndeks padding ayarını yok say', opt_ignoreDataCompression: 'Veri sıkıştırmasını yok say',
+    opt_ignoreAnsiNulls: 'ANSI_NULLS ayarını yok say', opt_ignoreQuotedIdentifiers: 'QUOTED_IDENTIFIER ayarını yok say',
+    opt_ignoreDmlTriggerState: 'Tetikleyicilerin açık veya kapalı durumunu yok say',
+    opt_ignoreSystemNamedConstraints: 'Sistemin ürettiği kısıt adlarını yok say',
+    opt_caseSensitiveNames: 'Nesne adlarındaki büyük/küçük harf farkını raporla',
+    opt_caseSensitiveColumnNames: 'Kolon adlarındaki büyük/küçük harf farkını raporla',
+    opt_maxQueries: 'Aynı anda çalışan katalog sorgusu',
+    scriptTitle: 'Dağıtım scripti', includeDrops: 'Kaynakta olmayan nesneleri sil', regenerate: 'Yeniden oluştur',
+    tabDeploy: 'Dağıtım', tabRollback: 'Geri alma', tabMessages: 'Mesajlar',
+    generating: 'oluşturuluyor…', scriptFailed: 'Script oluşturulamadı.',
+    scriptEmpty: 'Seçim için dağıtılacak bir şey yok.',
+    scriptObjects: '{n} nesne', scriptHeldBack: 'güvenli modda bekleyen {n} adım', scriptDataLoss: '{n} veri kaybı adımı',
+    scriptBlocking: 'hâlâ riskli {n} tablo', scriptSkipped: 'scripte alınamayan {n} nesne, başlığa bakın',
+    scriptExcluded: 'seçim dışında kalan {n} nesne', scriptOutsideTx: 'bazı adımlar transaction dışında çalışır',
+    scriptCycle: 'nesneler birbirine döngüsel bağlı, sırayı kontrol edin',
+    copy: 'Kopyala', download: 'İndir', copied: 'Panoya kopyalandı.', copyFailed: 'Tarayıcı kopyalamaya izin vermedi.',
+    runOnTarget: 'Hedefte çalıştır…', runRollback: 'Geri almayı hedefte çalıştır…', stopRun: 'Durdur', compareAgain: 'Yeniden karşılaştır',
+    confirmTitle: 'Veritabanında çalıştırılsın mı?', confirmRun: 'Evet, çalıştır',
+    confirmTarget: 'Dağıtım scripti {target} veritabanını değiştirir.', confirmRollbackTarget: 'Geri alma scripti {target} veritabanını değiştirir.',
+    confirmText: 'Tek bir transaction içinde çalışır. Bir adım başarısız olursa o transaction içindeki her şey geri alınır.',
+    confirmTextHeld: 'Tek bir transaction içinde çalışır. Güvenli mod {n} adımı bekletti, bunlar çalıştırılmaz.',
+    runStarted: '{target} üzerinde çalışıyor…', runProgress: 'batch {done} / {total}',
+    runSucceeded: 'Script tamamlandı.', runFailed: 'Script başarısız oldu. Mesajlara bakın.',
+    runCancelled: 'Çalıştırma durduruldu.', runLost: 'Sunucuyla bağlantı koptu. Çalıştırma sunucuda devam ediyor.',
+    msgHeader: 'Msg {number}, Düzey {level}, Durum {state}, Satır {line}', gridLimited: 'Yalnızca ilk {n} satır gösteriliyor.',
+    execNoStatements: '(Çalıştırılacak bir şey yok, script boş.)', execRowAffected: '(1 satır etkilendi)',
+    execRowsAffected: '({n} satır etkilendi)', execCompleted: 'Komutlar başarıyla tamamlandı.',
+    execCompletionTime: 'Tamamlanma zamanı: {time}',
+    execFailedRollback: 'Çalıştırma başarısız oldu. Açık transaction geri alındı, şema oluşturma gibi daha önce commit edilen adımlar kalmış olabilir.',
+    execCancelledRollback: 'Çalıştırma durduruldu. Açık transaction geri alındı, şema oluşturma gibi daha önce commit edilen adımlar kalmış olabilir.',
   },
 };
 
@@ -150,7 +248,95 @@ const UI_LABELS_TR = {
   'Scoped Configuration': 'Kapsamlı Yapılandırma', 'Full-Text': 'Tam Metin', 'Full-Text Index': 'Tam Metin İndeksi',
   'XML Indexes': 'XML İndeksleri', 'XML Index': 'XML İndeksi',
   'Spatial Indexes': 'Uzamsal İndeksler', 'Spatial Index': 'Uzamsal İndeks',
+  '(table)': '(tablo)', '(performance)': '(performans)', '(structure)': '(yapı)', '(schema)': '(şema)',
+  '(column order)': '(kolon sırası)', '(index)': '(indeks)', '(check)': '(kontrol)', '(foreign key)': '(yabancı anahtar)',
 };
+
+// Texts that SchemaDiff itself writes in English (risk findings, held back steps, reasons, warnings),
+// as anchored templates. Values such as names, types and SQL are copied over unchanged, never
+// translated. A text without a template is shown in English.
+const CORE_TEXTS_TR = [
+  ['New table is created ({n} columns), nothing exists on the target yet', 'Yeni tablo oluşturulur ({n} kolon), hedefte henüz yok'],
+  ['Table is dropped, its {n} row is lost', 'Tablo silinir, {n} satırı kaybolur'],
+  ['Table is dropped, its {n} rows are lost', 'Tablo silinir, {n} satırı kaybolur'],
+  ['Table is dropped, {n} row is lost', 'Tablo silinir, {n} satır kaybolur'],
+  ['Table is dropped, {n} rows are lost', 'Tablo silinir, {n} satır kaybolur'],
+  ['Table is dropped', 'Tablo silinir'],
+  ['About {n} rows. The ALTER locks the table, can take long and grows the log', 'Yaklaşık {n} satır. ALTER tabloyu kilitler, uzun sürebilir ve log büyür'],
+  ['Changed parts: {parts}. Data stays, index builds take time on a large table', 'Değişen bölümler: {parts}. Veri korunur, büyük tabloda indeks oluşturmak zaman alır'],
+  ['Changed parts: {parts}. No column level risk found', 'Değişen bölümler: {parts}. Kolon düzeyinde risk bulunmadı'],
+  ['Could not be compared because a part of its definition is not readable. Review it by hand', 'Tanımının bir bölümü okunamadığı için karşılaştırılamadı. Elle inceleyin'],
+  ['DROP SCHEMA [{schema}] needs an empty schema. It holds {n} object, the deployment stops here unless all of them are dropped before it', 'DROP SCHEMA [{schema}] boş bir şema ister. İçinde {n} nesne var, hepsi önce silinmezse dağıtım burada durur'],
+  ['DROP SCHEMA [{schema}] needs an empty schema. It holds {n} objects, the deployment stops here unless all of them are dropped before it', 'DROP SCHEMA [{schema}] boş bir şema ister. İçinde {n} nesne var, hepsi önce silinmezse dağıtım burada durur'],
+  ['Column is added ({type})', 'Kolon eklenir ({type})'],
+  ['NOT NULL column without a default is added ({type}), this fails on a table with rows', 'Varsayılanı olmayan NOT NULL kolon eklenir ({type}), dolu tabloda başarısız olur'],
+  ['NOT NULL column without a default is added to a table with {n} rows, it needs a backfill first', '{n} satırlı tabloya varsayılanı olmayan NOT NULL kolon eklenir, önce doldurulması gerekir'],
+  ['NOT NULL column without a default is added, it fails when the table has rows', 'Varsayılanı olmayan NOT NULL kolon eklenir, tabloda satır varsa başarısız olur'],
+  ['Column is dropped ({type}), its data is lost', 'Kolon silinir ({type}), verisi kaybolur'],
+  ['Column order changes. ALTER cannot move columns, so the order on the target stays as it is', 'Kolon sırası değişir. ALTER kolonları taşıyamaz, hedefteki sıra olduğu gibi kalır'],
+  ['IDENTITY changes. ALTER COLUMN cannot do that, the table has to be recreated', 'IDENTITY değişir. ALTER COLUMN bunu yapamaz, tablonun yeniden oluşturulması gerekir'],
+  ['A stored column becomes computed, its current values are lost', 'Saklanan kolon hesaplanan kolona dönüşür, mevcut değerleri kaybolur'],
+  ['A computed column becomes a stored column, the table has to be recreated', 'Hesaplanan kolon saklanan kolona dönüşür, tablonun yeniden oluşturulması gerekir'],
+  ['Column becomes NOT NULL, this fails when an existing row holds NULL', 'Kolon NOT NULL olur, mevcut bir satırda NULL varsa başarısız olur'],
+  ['Collation changes ({from} to {to}), an index on the column is rebuilt', 'Collation değişir ({from} → {to}), kolondaki indeks yeniden oluşturulur'],
+  ['DEFAULT changes ({from} to {to}), only new rows are affected', 'DEFAULT değişir ({from} → {to}), yalnızca yeni satırlar etkilenir'],
+  ['{kind} is added ({keys}), this fails when existing rows hold duplicate values', '{kind} eklenir ({keys}), mevcut satırlarda tekrar eden değer varsa başarısız olur'],
+  ['Index is added ({keys}). Data stays, but the build takes time and locks a large table', 'İndeks eklenir ({keys}). Veri korunur, ancak büyük tabloda oluşturma zaman alır ve tabloyu kilitler'],
+  ['Constraint is removed ({keys}), data stays', 'Kısıt kaldırılır ({keys}), veri korunur'],
+  ['Index is removed ({keys}), data stays', 'İndeks kaldırılır ({keys}), veri korunur'],
+  ['CHECK is added ({expression}), this fails when existing rows break it', 'CHECK eklenir ({expression}), mevcut satırlar kuralı bozuyorsa başarısız olur'],
+  ['CHECK is removed, data stays', 'CHECK kaldırılır, veri korunur'],
+  ['FOREIGN KEY is added ({columns} to {reference}), this fails when a row points at a missing key', 'FOREIGN KEY eklenir ({columns} → {reference}), bir satır olmayan bir anahtarı gösteriyorsa başarısız olur'],
+  ['FOREIGN KEY is removed, data stays', 'FOREIGN KEY kaldırılır, veri korunur'],
+  ['{from} to {to} (widened)', '{from} → {to} (genişletme)'],
+  ['{from} to {to} (narrowed from MAX, longer values are cut)', '{from} → {to} (MAX değerinden daraltma, uzun değerler kesilir)'],
+  ['{from} to {to} (narrowed, longer values are cut)', '{from} → {to} (daraltma, uzun değerler kesilir)'],
+  ['{from} to {to} (precision drops, values are rounded or overflow)', '{from} → {to} (hassasiyet düşer, değerler yuvarlanır veya taşar)'],
+  ['{from} to {to} (safe widening)', '{from} → {to} (güvenli genişletme)'],
+  ['{from} to {to} (type changes, the conversion can lose data)', '{from} → {to} (tip değişir, dönüşüm veri kaybettirebilir)'],
+  ['{from} to {to} narrows the column, data can be truncated', '{from} → {to} kolonu daraltır, veri kesilebilir'],
+  ['{from} to {to} can fail on a table with {n} rows', '{from} → {to} {n} satırlı tabloda başarısız olabilir'],
+  ['definition is NULL, the object is encrypted or VIEW DEFINITION is missing', 'tanım NULL, nesne şifreli veya VIEW DEFINITION izni yok'],
+  ['body text changed', 'gövde metni değişti'],
+  ['content changed', 'içerik değişti'],
+  ['becomes computed', 'hesaplanan kolon olur'],
+  ['no longer computed', 'artık hesaplanan kolon değil'],
+  ['drops are turned off, the object stays on the target', 'silme kapalı, nesne hedefte kalır'],
+  ['drops are turned off, the table stays on the target', 'silme kapalı, tablo hedefte kalır'],
+  ['could not be compared because its definition is not readable', 'tanımı okunamadığı için karşılaştırılamadı'],
+  ['CRITICAL: the definition is NULL for all {n} modules. VIEW DEFINITION is missing and the comparison result cannot be trusted.', 'KRİTİK: {n} modülün hepsinde tanım NULL. VIEW DEFINITION izni yok, karşılaştırma sonucuna güvenilemez.'],
+  ['WARNING: the definition is NULL for {n} of {total} modules (encrypted objects or partial permissions). These objects are treated as not comparable.', 'UYARI: {total} modülün {n} tanesinde tanım NULL (şifreli nesneler veya eksik izinler). Bu nesneler karşılaştırılamaz kabul edilir.'],
+  ['The connected user does not appear to have VIEW DEFINITION at database level.', 'Bağlanan kullanıcının veritabanı düzeyinde VIEW DEFINITION izni yok gibi görünüyor.'],
+];
+
+function textPattern(template) {
+  const names = [];
+  const body = template.split(/(\{\w+\})/).map((part) => {
+    if (/^\{\w+\}$/.test(part)) { names.push(part.slice(1, -1)); return '([\\s\\S]*?)'; }
+    return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }).join('');
+  return { regex: new RegExp(`^${body}$`), names };
+}
+
+const CORE_PATTERNS = CORE_TEXTS_TR.map(([en, tr]) => ({ ...textPattern(en), tr }));
+
+/** Turkish form of a text SchemaDiff wrote in English, or the text itself. A "db: " prefix is kept. */
+function coreText(text, language) {
+  if (language !== 'tr' || !text) return text;
+  const prefix = /^([^:\s]+): (?=[A-Z])/.exec(text);
+  const rest = prefix ? text.slice(prefix[0].length) : text;
+  for (const { regex, names, tr } of CORE_PATTERNS) {
+    const match = regex.exec(rest);
+    if (!match) continue;
+    const values = Object.fromEntries(names.map((name, i) => [name, match[i + 1]]));
+    return (prefix ? prefix[0] : '') + tr.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  }
+  return text;
+}
+
+function hasKey(key) {
+  return Object.prototype.hasOwnProperty.call(I18N.en, key);
+}
 
 function uiLabel(text, language) {
   return language === 'tr' ? (UI_LABELS_TR[text] ?? text) : text;
