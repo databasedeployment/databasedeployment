@@ -535,3 +535,23 @@ exercised by the browser check) and the benchmark tool (not shipped).
 | **Total** | pending | pending | pending |
 
 The total is calculated from the summed line counts, not as an average of percentages. NFR-11 targets at least 80% for Core.
+
+### 4.2 Test Execution Results
+
+Observed outcomes on the build of Section 4.1. Unit and integration results come from the `results.trx` files of both CI
+legs, black box results from the end-to-end runs, the browser check or the manual protocol. Passed unit classes of one
+component share a row with their method count, and every failed or skipped class gets its own row. A retest gets a new run ID.
+
+| Run ID | Test ID | Expected result | Actual result | Status | Evidence / defect ID |
+|---|---|---|---|---|---|
+| pending |  |  |  |  |  |
+
+**Failures, blockers, and retests:**
+
+| Defect / issue ID | Affected test ID(s) | Observed problem and impact | Corrective action | Retest build / run | Current status |
+|---|---|---|---|---|---|
+| pending |  |  |  |  |  |
+
+**Summary of failures and outstanding risks:** pending
+
+BB-40 (UC-14) is Not run because the AI assistant is out of scope for v1.0.0, which does not limit the released features.
