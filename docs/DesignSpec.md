@@ -239,3 +239,19 @@ Dashed elements belong to the optional AI assistant, which is not part of releas
 |---|---|---|---|
 | Level 1, process 8.0 | Split into 8.0 Report and 9.0 Explain with AI | Report generation and AI explanation are two unrelated functions (review of the Requirements Analysis). | FR-43, FR-48 to FR-51 / CMP-06, CMP-08 |
 | Level 1, D2 Job configuration | jobs.json is only read by 7.0, the CLI `init` command writes the starter file | The user edits the file outside the system, so no flow from the user enters D2 directly. | FR-36 / CMP-06 |
+
+## 4. Implementation Plan (21 to 24 December)
+
+The remaining work is planned for the last week before the code freeze. Tasks on the same day run in parallel, each with one owner.
+Every task ends with its tests passing on the Windows and Ubuntu CI jobs.
+
+| Day | Tasks (owner) |
+|---|---|
+| Mon 21 Dec | Change tree WBS-4.2 (MG), broad object coverage WBS-4.3 (ÖFY, MG, ME), module and security generators WBS-6.3 (İY), risk analyzer WBS-7.1 (MTY), compare view WBS-13.2 (EBT) |
+| Tue 22 Dec | Transaction wrapper and safe mode WBS-6.4 (İY), rollback WBS-6.5 (İY, MTY), migrations WBS-8.1, 8.2 (MTY), parallel runner and exit codes WBS-10.2 (ME), rename detection WBS-5.1 (MG), snapshot export WBS-11.1 (ÖFY) |
+| Wed 23 Dec | Reports WBS-12.1 (ME), risk view and settings WBS-13.3 (EBT, ME), execution view WBS-9.2 (EBT), trigger report WBS-7.2 (MTY), platform secret stores and Ubuntu CI (EBT, ÖFY), coverage and end-to-end tests WBS-15.3, 15.4, 15.9 (MG, all), benchmark and assessment WBS-15.5 to 15.8 (ÖFY, MG) |
+| Thu 24 Dec | Stabilization, documentation WBS-16.1 (ME, MG), demo material WBS-16.2 (ME), release v1.0.0 on main |
+| Optional | AI assistant WBS-14.1, 14.2 (EBT), only if every task above is done |
+
+Risks of this plan: the week has no buffer, so a slipping task is cut to its tested core instead of moving the release.
+Features that are not finished by 24 December are listed in the release notes as not included.
