@@ -192,8 +192,8 @@ Boundaries: format versions 0, 1 and 2.
 
 #### 2.3.2 Black Box Test Cases
 
-Each case follows one flow of a use case in Requirements Analysis Section 3.4 (main, alternative A, error E). Inputs not
-named by a class stay valid. Unless stated, source is `SchemaDiff_Dev` and target `SchemaDiff_Prod`. "Run by" names the
+Each case follows one flow of a use case in Requirements Analysis Section 3.4 (main, alternative A, error E). Unless
+stated, source is `SchemaDiff_Dev` and target `SchemaDiff_Prod`. "Run by" names the
 automated test, the headless browser check or a manual CLI or web API run.
 
 | ID | Flow | Classes and input | Expected result | Run by |
@@ -226,7 +226,7 @@ automated test, the headless browser check or a manual CLI or web API run.
 | BB-26 | UC-08 A1 | Nothing to deploy | No file, reason shown | UNIT-65 |
 | BB-27 | UC-09 main | Execute in the web view | Messages, progress, time | UNIT-85, Browser |
 | BB-28 | UC-09 E1 | Failing batch | Msg, level, state, line, rollback | IT-04, UNIT-85, web API |
-| BB-29 | UC-09 E2 | Cancel execution | Rolled back | UNIT-85, web API |
+| BB-29 | UC-09 E2 | Cancel execution | Rolled back, reported as stopped | UNIT-85, IT-11, web API |
 | BB-30 | UC-10 main | EC-J2, J3, J5, O6: `-j "1,2-3" --parallel 1` | Results as jobs end, exit 1 | UNIT-76, CLI |
 | BB-31 | UC-10 E1 | EC-J8, J9, O7, O8: `-j 0`, `-j NOPE`, `--parallel 0`, `--parallel two` | Exit 2, problem named | UNIT-70, 72, CLI |
 | BB-32 | UC-10 E2 | One job unreachable | Others finish, exit 2 | UNIT-75, CLI |
@@ -580,34 +580,31 @@ and after a server restart the driver repeats its last connection error for a fe
 
 ### 4.3 Additional Test Results
 
-Each additional test is compared with its criterion from Section 3. R-10 and R-19 ran on macOS and a Linux container, R-11
-to R-17 on the two 10,000 object databases.
+All tests of Section 3 were repeated on the released build, R-28 on macOS and a Linux container, R-29 and R-30 on the two
+10,000 object databases.
 
 | Test ID | Criterion | Result (run ID, measured value, status) |
 |---|---|---|
-| SEC-01 | No plain text password | R-10, 0 hits in output, files and logs. Passed |
-| SEC-02 | Only `127.0.0.1` bound | R-10, `127.0.0.1` only, even with `--urls http://0.0.0.0:5290`. Passed |
-| SEC-03 | Only SELECT during extraction | R-10, 330 batches all SELECT, 298 RPCs all `sp_reset_connection`. Passed |
-| SEC-04 | Exact names, file in folder | R-19, deployment applies, 14 of 14 objects equal, file in its folder. Passed |
-| SEC-05 | Refused, no password returned | R-10, Linux container, HTTP 400, no password returned. Passed |
-| SEC-06 | No high or critical finding | R-19, no vulnerable package, `System.Security.Cryptography.Pkcs` 8.0.2. Passed |
-| PERF-01 | Median at most 30 s | R-11, 1,578 ms (1,470 to 1,879), 225 of 225 changes. Passed |
-| PERF-02 | 5 times faster than DacFx | R-11, DacFx 16,636 ms, 10.5 times. Passed |
-| PERF-03 | First progress event within 1 s | R-12, 1 to 3 ms in 12 runs. Passed |
-| PERF-04 | Within 30 s | R-13, export 1.70 s, compare 1.88 s, 1.32 MB. Passed |
-| LOAD-01 | At most 16 queries at once | R-14, at most 16 (`--parallel` 4 and 12), 12 of 12 jobs. Passed |
-| LOAD-02 | Correct, abandoned swept | R-15, 20 of 20 correct, abandoned swept, footprint 2.4 GB to 0.7 GB. Passed |
-| LOAD-03 | Failure isolated | R-16, 3 of 12 jobs failed, 9 finished, exit 2, no crash. Passed |
-| LOAD-04 | Completes or rolls back | R-17, 10,004 objects in 88 s, grid capped at 10,000 rows. Passed |
-| UAT-01 | Tasks done alone | Not run, planned before the demo |
-| UAT-02 | Tasks done alone | Not run, planned before the demo |
-| UAT-03 | Tasks done alone, ratings at least 4 | Not run, planned before the demo |
+| SEC-01 | No plain text password | R-28, 0 hits in output, files and logs. Passed |
+| SEC-02 | Only `127.0.0.1` bound | R-28, `127.0.0.1` only, even with `--urls http://0.0.0.0:5290`. Passed |
+| SEC-03 | Only SELECT during extraction | R-28, 330 batches all SELECT, 289 RPCs all `sp_reset_connection`. Passed |
+| SEC-04 | Exact names, file in folder | R-28, deployment applies, 14 of 14 objects equal, file in its folder. Passed |
+| SEC-05 | Refused, no password returned | R-28, Linux container, HTTP 400, no password returned. Passed |
+| SEC-06 | No high or critical finding | R-28, no vulnerable package. Passed |
+| PERF-01 | Median at most 30 s | R-29, 1,445 ms (1,312 to 1,556), 225 of 225 changes. Passed |
+| PERF-02 | 5 times faster than DacFx | R-29, DacFx 15,439 ms, 10.7 times. Passed |
+| PERF-03 | First progress event within 1 s | R-29, 1 to 4 ms in 12 runs. Passed |
+| PERF-04 | Within 30 s | R-29, export 1.86 s, compare 1.93 s, 1.32 MB. Passed |
+| LOAD-01 | At most 16 queries at once | R-30, at most 16 (`--parallel` 4 and 12), 12 of 12 jobs. Passed |
+| LOAD-02 | Correct, abandoned swept | R-30, 20 of 20 correct, abandoned swept, footprint 2.4 GB to 0.7 GB. Passed |
+| LOAD-03 | Failure isolated | R-30, 3 of 12 jobs failed, 9 finished, exit 2, no crash. Passed |
+| LOAD-04 | Completes or rolls back | R-30, 10,004 objects in 92 s, grid capped at 10,000 rows. Passed |
+| UAT-01 to 03 | Tasks done alone, ratings at least 4 | Not run, no session with external users yet |
 
 **Interpretation and next steps:**  
-Every criterion that ran is met, performance with a wide margin (about ten times faster than DacFx). PERF and LOAD ran on
-the earlier candidate, the fixes change no extraction or comparison code. SEC-04 and SEC-06 passed their retest, so no
-security failure blocks the release. Next: BB-45 and UAT-01 to 03 before the demo, the open items of Section 4.2 in the
-release notes.
+Every criterion that ran is met, performance with a wide margin. The final fixes touch extraction and scripting, so PERF and
+LOAD were repeated. No security failure blocks the release. Next: BB-45 and UAT-01 to 03
+with external users.
 
 The release decision follows Section 2.1. A failed Must case, security test or NFR-04 or NFR-05 target blocks the release
-until fixed and retested. Other findings and every Blocked or Not run test go to the release notes as known limitations.
+until fixed and retested. Other findings are known limitations.
