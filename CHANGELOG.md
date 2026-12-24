@@ -3,7 +3,7 @@
 All notable changes of SchemaDiff. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - 2026-12-23
+## [1.0.0] - 2026-12-24
 
 First release.
 
@@ -77,11 +77,36 @@ First release.
   SchemaDiff, optionally next to DacFx. On the reference machine a full comparison of two such
   databases took 1.6 s (median) against 16.6 s for DacFx.
 
+### Fixed in the final test round
+
+- The definitions panel showed added and removed objects on the wrong side, with an empty text.
+- The pair can no longer be changed while a comparison or a script runs, and a comparison that does
+  not start leaves no old result on the screen.
+- Run, copy and download wait for the script. A new comparison clears the messages of the last run,
+  and a late answer never replaces a newer one. A stopped run is reported as stopped, not as failed.
+- The database list follows the login that is typed, and Escape closes the connect dialog in Safari.
+- A saved password is only sent to the server and login it was saved for.
+- Columns with an alias type or `sysname` are created without `COLLATE`, functions that a table calls
+  are created before the table, and the script sets `QUOTED_IDENTIFIER` itself, so it also runs with
+  plain `sqlcmd`.
+- Indexes of views are scripted, and a removed view is dropped before the tables it is bound to.
+- Descriptions of indexes that are dropped or rebuilt no longer stop the deployment.
+- Full-text indexes without a type column are read.
+- `probe` continues after a timeout and no longer counts built-in contracts and automatic statistics
+  as gaps.
+
+With these changes the AdventureWorks sample database deploys to an empty database and rolls back
+again, apart from its full-text indexes, which the test server did not support.
+
 ### Known limitations
 
 - A rollback restores the schema, not data that the deployment deleted.
 - `ALTER TABLE` adds new columns at the end of a table. When the source has them elsewhere the
   column order still differs after a deployment, use the option to ignore column order.
+- Full-text indexes are created after the transaction. A procedure that uses `CONTAINS` or `FREETEXT`
+  on a new full-text index fails in the same script, leave it out with `--exclude` and deploy it in a
+  second run.
+- Extended properties of constraints, XML schema collections and filegroups are not compared.
 - A full-text catalog whose only change is losing `AS DEFAULT` is not scripted.
 - `migrate apply` runs each file as written. A hand written migration without its own transaction
   may leave its earlier batches applied when a later batch fails.
