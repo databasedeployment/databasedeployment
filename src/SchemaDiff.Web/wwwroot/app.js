@@ -421,7 +421,7 @@ async function cancelCompare() {
 
 function showResult(result) {
   state.result = result;
-  state.script = null;
+  resetScript();
   // Like SSDT every difference starts selected, the script then deploys everything that differs.
   for (const change of result.changes) if (deployable(change)) state.checked.add(objKey(change));
   showWorkspace(true);
@@ -973,11 +973,14 @@ function jumpToRisk(key) {
 
 // The steps safe mode holds back, or with safe mode off the data loss steps the script will run.
 // They come from the same builder as the script, for the current selection.
+let gatedSeq = 0;
 async function loadGated() {
   if (!state.result || !state.runId) return;
+  const seq = ++gatedSeq;
   const safe = $('safeMode').checked;
   $('gatedList').innerHTML = `<p class="hint pad">${esc(t('loading'))}</p>`;
   const script = await requestScript(!safe, true);
+  if (seq !== gatedSeq) return;   // the switch was used again, only the last answer is shown
   if (!script) { $('gatedList').innerHTML = `<p class="hint pad">${esc(t('scriptFailed'))}</p>`; return; }
 
   const steps = safe ? script.heldBack : script.dataLossSteps;
@@ -1096,11 +1099,28 @@ function closeScript() {
   $('scriptDialog').hidden = true;
 }
 
-async function generateScript() {
+// A new comparison starts with an empty dialog. The script, the messages and the outcome of the last
+// run belong to the comparison before it.
+function resetScript() {
+  scriptSeq++;
   state.script = null;
+  $('scriptInfo').innerHTML = '';
+  $('scriptCode').innerHTML = '';
+  $('execMessages').innerHTML = '';
+  $('recompareBtn').hidden = true;
+  setExecStatus(null);
+}
+
+// Changing the options quickly sends several requests, only the answer to the last one is shown.
+let scriptSeq = 0;
+async function generateScript() {
+  const seq = ++scriptSeq;
+  state.script = null;
+  syncRunButtons();
   $('scriptInfo').innerHTML = `<span class="hint">${esc(t('generating'))}</span>`;
   $('scriptCode').innerHTML = '';
   const script = await requestScript(!$('scriptSafe').checked, $('scriptDrops').checked);
+  if (seq !== scriptSeq) return;
   if (!script) { $('scriptInfo').innerHTML = `<span class="error">${esc(t('scriptFailed'))}</span>`; return; }
   state.script = script;
   renderScript();
@@ -1151,6 +1171,8 @@ function syncRunButtons() {
   const onScript = state.scriptTab !== 'messages';
   $('copyBtn').hidden = !onScript;
   $('downloadBtn').hidden = !onScript;
+  $('copyBtn').disabled = !state.script;
+  $('downloadBtn').disabled = !state.script;
   $('runBtn').hidden = !onScript || state.executing;
   $('runBtn').disabled = !state.script || state.script.isEmpty;
   $('runBtn').textContent = t(state.scriptTab === 'rollback' ? 'runRollback' : 'runOnTarget');
@@ -1160,13 +1182,14 @@ function syncRunButtons() {
 async function copyScript() {
   try {
     await navigator.clipboard.writeText(activeSql());
-    $('execStatus').textContent = t('copied');
+    setExecStatus({ key: 'copied' });
   } catch {
-    $('execStatus').textContent = t('copyFailed');
+    setExecStatus({ key: 'copyFailed' }, 'error');
   }
 }
 
 function downloadScript() {
+  if (!state.script) return;
   const name = state.scriptTab === 'rollback'
     ? state.script.fileName.replace(/-deploy\.sql$/, '-rollback.sql') : state.script.fileName;
   const url = URL.createObjectURL(new Blob([activeSql()], { type: 'text/plain;charset=utf-8' }));
@@ -1180,6 +1203,7 @@ function downloadScript() {
 // ================= execution =================
 
 function confirmRun() {
+  if (!state.script || !state.result || state.executing) return;
   const rollback = state.scriptTab === 'rollback';
   $('confirmTarget').textContent = t(rollback ? 'confirmRollbackTarget' : 'confirmTarget', { target: state.result.targetLabel });
   $('confirmText').textContent = t(state.script.heldBack.length && !rollback ? 'confirmTextHeld' : 'confirmText',
@@ -1196,9 +1220,15 @@ function closeConfirm() {
 
 async function runScript() {
   closeConfirm();
+  if (!state.script || state.executing) return;
   const sql = activeSql();
   $('execMessages').innerHTML = '';
+  $('recompareBtn').hidden = true;
+  state.executing = true;
+  $('execDot').hidden = false;
+  setExecStatus({ key: 'runStarted', vars: { target: state.result.targetLabel } }, 'busy');
   showScriptTab('messages');
+  renderEndpoints();
 
   let response;
   try {
@@ -1207,19 +1237,15 @@ async function runScript() {
     });
   } catch (error) {
     appendMessage({ kind: 'error', text: error.message });
+    endRun('runFailed', 'error');
     return;
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     appendMessage({ kind: 'error', text: data.error ?? t('runFailed') });
+    endRun('runFailed', 'error');
     return;
   }
-
-  state.executing = true;
-  $('execDot').hidden = false;
-  $('recompareBtn').hidden = true;
-  setExecStatus(t('runStarted', { target: state.result.targetLabel }), 'busy');
-  syncRunButtons();
 
   const events = new EventSource(`/api/runs/${state.runId}/execute/events`);
   state.execEvents = events;
@@ -1227,7 +1253,7 @@ async function runScript() {
   events.addEventListener('message', (e) => appendMessage(JSON.parse(e.data)));
   events.addEventListener('progress', (e) => {
     const p = JSON.parse(e.data);
-    if (!done && p.total) setExecStatus(t('runProgress', { done: num(p.done), total: num(p.total) }), 'busy');
+    if (!done && p.total) setExecStatus({ key: 'runProgress', vars: { done: num(p.done), total: num(p.total) } }, 'busy');
   });
   events.addEventListener('finished', (e) => {
     done = true;
@@ -1243,17 +1269,28 @@ async function runScript() {
 }
 
 function finishRun(key, kind) {
-  state.executing = false;
-  $('execDot').hidden = true;
-  setExecStatus(t(key), kind);
+  endRun(key, kind);
   // The database has changed, the comparison on screen no longer describes it.
   $('recompareBtn').hidden = false;
-  syncRunButtons();
 }
 
-function setExecStatus(text, kind) {
-  $('execStatus').textContent = text;
-  $('execStatus').className = `exec-status ${kind}`;
+function endRun(key, kind) {
+  state.executing = false;
+  $('execDot').hidden = true;
+  setExecStatus({ key }, kind);
+  syncRunButtons();
+  renderEndpoints();
+}
+
+// Kept as a message key, so it is translated again when the language changes.
+let execStatus = null;
+function setExecStatus(next, kind = '') {
+  execStatus = next ? { ...next, kind } : null;
+  renderExecStatus();
+}
+function renderExecStatus() {
+  $('execStatus').textContent = execStatus ? t(execStatus.key, execStatus.vars) : '';
+  $('execStatus').className = `exec-status ${execStatus?.kind ?? ''}`;
 }
 
 async function cancelRun() {
@@ -1406,7 +1443,9 @@ $('langBtn').addEventListener('click', () => {
     if (state.view === 'risks') loadGated();
   }
   if (!$('settingsDialog').hidden) renderSettings(settings);
-  if (state.script) { renderScript(); syncRunButtons(); }
+  if (state.script) renderScript();
+  syncRunButtons();
+  renderExecStatus();
   renderLoading();
 });
 
