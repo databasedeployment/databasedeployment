@@ -258,15 +258,14 @@ the logic whose errors would give a wrong result without any error message.
 | `Core.Extraction`, `Core.Snapshots` | `CatalogExtractor`, `ExtractionGate`, `PermissionCheck`, `SnapshotBuilder`, `CompareProgress`, `SnapshotFile` | CMP-02 | Read-only queries, query limit, missing permissions, canonical text, file header |
 | `Core.Normalization`, `Core.Hashing` | `TSqlNormalizer`, `Hash`, `PartHasher` | CMP-03 | Literals untouched, hashes independent of machine and culture |
 | `Core.Diff`, `Core.Model`, `Core.Analysis` | `SchemaComparer`, `ObjectKey`, `CompareResult`, `ChangeCatalog`, `RenameDetector`, `CoverageProbe` | CMP-04, CMP-02 | Indeterminate before hashes, casing rules, change tree, renames |
-| `Core.Scripting` | `DependencyOrder`, object generators, `DeploymentScriptBuilder`, `BidirectionalScriptBuilder`, `RollbackScriptBuilder`, `SqlName` | CMP-05 | Order and cycles, safe mode, transaction, exact rollback, quoting |
+| `Core.Scripting` | `DependencyOrder`, object generators, `DeploymentScriptBuilder`, `BidirectionalScriptBuilder`, `RollbackScriptBuilder`, `SqlName` | CMP-05 | Order and cycles, functions before tables, safe mode, transaction, exact rollback, quoting |
 | `Core.Analysis` (risk) | `DeploymentRiskAnalyzer`, `RowCountReader`, `TriggerStatusReport` | CMP-05 | Risk class, unknown counts as filled |
 | `Core.Migrations`, `Core.Execution` | `MigrationWriter`, `MigrationRunner`, `SchemaFingerprint`, `ScriptBatches`, `ScriptExecutor` | CMP-05 | No overwrite, checksum, order, drift, GO splitting, cancel |
 | `Core.Jobs`, `SchemaDiff.Cli` | `JobConfiguration`, `JobSelector`, `ComparisonRunner`, `CliApp`, `CliArguments`, `ObjectPattern`, `ComparisonReport` | CMP-06 | Selection grammar, failure isolation, exit codes, no prompt on redirected input |
 | `SchemaDiff.Web` | Endpoints in `Program`, `CompareService`, `ServerSentEvents`, `HostSettings`, `wwwroot` | CMP-07 | Loopback binding, sessions, dispose and sweep, EN and TR texts |
 | `SchemaDiff.AI` | Empty project | CMP-08 | Not in v1.0.0 |
 
-`SchemaDiffService` is the single comparison entry point for both front ends. The web views, reports and CLI commands live
-in these namespaces, the benchmark tool in `tools/SchemaDiff.Benchmark`. The white box focus is on
+`SchemaDiffService` is the single comparison entry point for both front ends. The white box focus is on
 `SchemaComparer` and `PermissionCheck` (unreadable never equal, NFR-08), the normalizer and the script builders. The thin front
 ends are tested for wiring, validation and exit codes.
 
@@ -509,7 +508,7 @@ BB-40 has no feature in v1.0.0 and is the only case not implemented.
 
 #### Option 1: Code Coverage Using a Test Tool
 
-**Tool, version, and command:** coverlet.collector 6.0.4 in run R-04 on macOS with `SCHEMADIFF_TEST_SQL` set, ReportGenerator
+**Tool, version, and command:** coverlet.collector 6.0.4 in run R-22 on macOS with `SCHEMADIFF_TEST_SQL` set, ReportGenerator
 5.6.3 merges the three Cobertura files, so a line covered by any test project counts once.
 
 ```bash
@@ -527,12 +526,11 @@ exercised by the browser check) and the benchmark tool (not shipped).
 
 | Assembly | Covered lines | Measurable lines | Line coverage |
 |---|---:|---:|---:|
-| `SchemaDiff.Core` | 5,664 | 5,903 | 96.0% |
-| `SchemaDiff.Cli` (assembly `schemadiff`) | 1,071 | 1,136 | 94.3% |
-| `SchemaDiff.Web` | 616 | 634 | 97.2% |
-| **Total** | 7,351 | 7,673 | 95.8% |
+| `SchemaDiff.Core` | 5,782 | 6,017 | 96.1% |
+| `SchemaDiff.Cli` (assembly `schemadiff`) | 1,070 | 1,136 | 94.2% |
+| `SchemaDiff.Web` | 621 | 639 | 97.2% |
+| **Total** | 7,473 | 7,792 | 95.9% |
 
-The total uses the summed line counts, not an average of percentages.
 Core is above the NFR-11 target of 80%.
 
 ### 4.2 Test Execution Results
