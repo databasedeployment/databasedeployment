@@ -57,29 +57,25 @@ Version 1.1 reports the build released as v1.0.0 on 24 December. Test IDs stay t
 
 ### 2.1 Testing Strategy
 
-**Selected strategy:** Bottom-up incremental integration, written test-first per WBS activity and repeated in CI on every change.
+**Selected strategy:** Bottom-up incremental integration, written test-first per WBS activity.
 
 **Rationale:** `SchemaDiff.Core` holds all logic and does not depend on the front ends. Every result rests on the normalizer
-and the hashes, so these are verified first, and each higher layer is then tested on real, verified classes. Only system
-boundaries are replaced: SQL Server, the secret store, the clock and, for CLI and web tests, the comparison.
+and the hashes, so these are verified first, and each higher layer is then tested on real, verified classes.
 
 | Stage | Components or behaviors under test | Environment and test data | Entry condition | Completion criterion |
 |---|---|---|---|---|
-| Unit | CMP-01 to CMP-07 classes in isolation (UNIT-01 to UNIT-89) | xUnit, doubles of Section 2.4.2, no server | Build with 0 warnings, test commit first | All pass on Windows and Ubuntu, Core line coverage at least 80% (NFR-11) |
-| Integration | Core, CLI and web against SQL Server (IT-01 to IT-10) | SQL Server 2022 container (Ubuntu), LocalDB (Windows), fixtures `dev.sql`, `prod.sql`, `layers.sql` | Unit stage green, `SCHEMADIFF_TEST_SQL` set | All pass on both legs, dev against prod gives exactly the five differences of `expected.md` |
-| System | CLI and web as a user runs them (BB-01 to BB-48), Section 3 tests | Release build on three platforms, fixtures, 10,000 object database, headless Chrome | Integration green on the release candidate | Every Must case passes, NFR-04 and NFR-05 met, no open high severity defect, UAT accepted |
+| Unit | CMP-01 to CMP-07 classes in isolation (UNIT-01 to UNIT-93) | xUnit, doubles of Section 2.4.2, no server | Build with 0 warnings, test commit first | All pass on Windows and Ubuntu, Core line coverage at least 80% (NFR-11) |
+| Integration | Core, CLI and web against SQL Server (IT-01 to IT-11) | SQL Server 2022 container (Ubuntu), LocalDB (Windows), fixtures `dev.sql`, `prod.sql`, `layers.sql` | Unit stage green, `SCHEMADIFF_TEST_SQL` set | All pass on both legs, dev against prod gives exactly the five differences of `expected.md` |
+| System | CLI and web as a user runs them (BB-01 to BB-48), Section 3 tests | Release build on three platforms, fixtures, 10,000 object database, headless Chrome and WebKit | Integration green on the release candidate | Every Must case passes, NFR-04 and NFR-05 met, no open high severity defect, UAT accepted |
 
 Unit and integration tests run in one `dotnet test` call, and integration tests are skipped without `SCHEMADIFF_TEST_SQL`,
-which CI sets. The system stage and user acceptance follow on the release candidate. Test
-data is never shared: each integration test creates and drops its own database (`LiveDatabase`, `IntegrationDatabase`), CI
-loads the fixtures into a fresh server per run, and file tests use temporary folders. The automated suite repeats on every
+which CI sets. Test data is never shared: each
+integration test creates and drops its own database, CI loads the fixtures into a fresh server per run, and file tests use temporary folders. The automated suite repeats on every
 pull request and push to `main` (required check `build-test`). A defect fix starts with a failing test that reproduces it,
 black box cases of the changed component are repeated, and PERF-01 to PERF-03 after changes in extraction, normalization or
 comparison.
 
 ### 2.2 Test Subjects
-
-Each design component with its classes, requirements and tests:
 
 | Component | Test subject | Requirements | Tests |
 |---|---|---|---|
@@ -87,9 +83,9 @@ Each design component with its classes, requirements and tests:
 | CMP-02 Extraction | `CatalogExtractor`, `ExtractionGate`, `PermissionCheck`, `SnapshotBuilder`, `SnapshotFile` | FR-06 to FR-10, FR-41, FR-42, NFR-02, NFR-08 | UNIT-05 to 14, UNIT-89, IT-01, IT-02, IT-08, BB-07, BB-08, BB-34, BB-46 to 48, SEC-03 |
 | CMP-03 Normalization, hashing | `TSqlNormalizer`, `Hash`, `PartHasher` | FR-11 to FR-13 | UNIT-15 to 19, BB-09 to 11 |
 | CMP-04 Comparison | `SchemaComparer`, `ChangeCatalog`, `RenameDetector`, model | FR-13 to FR-17 | UNIT-20 to 36, IT-02, BB-12 to 15 |
-| CMP-05 Scripting, execution | Generators, script builders, risk analyzer, migrations, `ScriptExecutor` | FR-18 to FR-35, NFR-09 | UNIT-37 to 68, UNIT-88, IT-03 to 07, BB-16 to 29, BB-41 to 44, SEC-04 |
+| CMP-05 Scripting, execution | Generators, script builders, risk analyzer, migrations, `ScriptExecutor` | FR-18 to FR-35, NFR-09 | UNIT-37 to 68, UNIT-88, 90, 91, IT-03 to 07, IT-11, BB-16 to 29, BB-41 to 44, SEC-04 |
 | CMP-06 CLI | Jobs, commands, reports | FR-36 to FR-40, FR-43, NFR-10 | UNIT-69 to 77, UNIT-86, 87, IT-09, IT-10, BB-30 to 33, BB-35, BB-36, LOAD-01 |
-| CMP-07 Web | Endpoints, `CompareService`, SSE, web views | FR-44 to FR-47, NFR-03, NFR-05, NFR-07 | UNIT-78 to 85, BB-37 to 39, SEC-02, PERF-03, LOAD-02 |
+| CMP-07 Web | Endpoints, `CompareService`, SSE, web views | FR-44 to FR-47, NFR-03, NFR-05, NFR-07 | UNIT-78 to 85, UNIT-92, 93, BB-37 to 39, SEC-02, PERF-03, LOAD-02 |
 | CMP-08 AI | Not built in v1.0.0 | FR-48 to FR-51, NFR-14 | BB-40, Not run |
 | Whole system | Release build, documentation | FR-55, NFR-04, NFR-06, NFR-13 | BB-45, PERF-01, 02, 04, LOAD-03, 04, UAT-01 to 03 |
 
@@ -452,7 +448,7 @@ median, minimum and maximum are reported.
 |---|---|---|---|
 | PERF-01 | Full comparison, default options | Benchmark tool, CLI | Median at most 30 s, all changes found |
 | PERF-02 | Same pair with DacFx | Benchmark tool | DacFx median at least 5 times ours |
-| PERF-03 | Start to first progress event | SSE timestamps, browser check | At most 1 s every run |
+| PERF-03 | Start to first progress event | SSE timestamps | At most 1 s every run |
 | PERF-04 | Export, then live against snapshot | CLI `snapshot` | Within 30 s, size recorded |
 
 ### 3.3 Load/Stress Testing
@@ -470,8 +466,7 @@ server (FR-38) and when one backend holds several tabs.
 ### 3.4 User Acceptance Testing
 
 NFR-06 asks that SSDT users need no training. Three external users who have not seen the tool take part, one per main user
-type, in 45 minute sessions with the v1.0.0 build, the README and the fixtures. One member moderates and helps only after
-three minutes of being stuck, another takes notes.
+type, in 45 minute sessions with the v1.0.0 build, the README and the fixtures.
 
 | Test ID | User | Tasks | Pass criterion |
 |---|---|---|---|
@@ -481,7 +476,7 @@ three minutes of being stuck, another takes notes.
 
 Each user then rates two statements from 1 to 5, "I could do this without training" and "the result matched what SSDT
 would show". All three must finish their tasks and both averages must be at least 4. Every problem becomes a GitHub issue linked in
-Section 4.2. Sessions are planned between the release of v1.0.0 and the demo on 26 December.
+Section 4.2. Sessions need users outside the team and follow the release of v1.0.0.
 
 ---
 
