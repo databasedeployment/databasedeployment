@@ -318,7 +318,10 @@ function renderEndpoints() {
     button.classList.toggle('unset', !connection);
     value.textContent = connection ? `${connection.server}.${connection.database}` : t('selectConnection');
   }
-  $('compareBtn').disabled = !(state.source && state.target) || Boolean(state.loading);
+  // The pair stays as it is while a comparison or a script runs, both belong to the pair on screen.
+  const busy = Boolean(state.loading) || state.executing;
+  for (const id of ['sourceBtn', 'targetBtn', 'swapBtn']) $(id).disabled = busy;
+  $('compareBtn').disabled = !(state.source && state.target) || busy;
   $('scriptBtn').disabled = !state.result || Boolean(state.loading);
   if (!state.result && !state.loading) {
     setStatus(state.source && state.target
@@ -362,7 +365,7 @@ function renderStatus() {
 // ================= comparison =================
 
 async function compare() {
-  if (!state.source || !state.target || state.loading) return;
+  if (!state.source || !state.target || state.loading || state.executing) return;
 
   state.events?.close();
   releaseSession();
@@ -372,7 +375,11 @@ async function compare() {
   state.collapsed.clear();
   state.selected = null;
   state.detail = null;
-  setStatus({ key: 'startingCompare' }, 'busy');
+  state.detailSeq++;
+  // The old result is taken off the screen at once. When the start fails nothing of it is left behind.
+  renderAll();
+  renderDetail();
+  startLoading(endpointLabel(state.source), endpointLabel(state.target));
 
   let data;
   try {
@@ -383,13 +390,15 @@ async function compare() {
     data = await response.json();
     if (!response.ok) throw new Error(data.error ?? t('couldNotStart'));
   } catch (error) {
+    stopLoading();
     setStatus({ text: error.message }, 'error');
     return;
   }
 
   state.runId = data.runId;
   startKeepAlive();
-  startLoading(data.source, data.target);
+  setProgress({ phase: 'connecting' });
+  $('cancelBtn').disabled = false;
 
   const events = new EventSource(`/api/runs/${data.runId}/events`);
   state.events = events;
@@ -463,13 +472,13 @@ function showWorkspace(on) {
 // ================= progress =================
 
 const PHASE_KEYS = {
-  connecting: 'phaseConnecting', extracting: 'phaseExtracting', building: 'phaseBuilding',
+  starting: 'startingCompare', connecting: 'phaseConnecting', extracting: 'phaseExtracting', building: 'phaseBuilding',
   comparing: 'phaseComparing', done: 'phaseDone',
 };
 
 function startLoading(source, target) {
-  state.loading = { start: performance.now(), percent: 0, phase: 'connecting', source, target };
-  $('cancelBtn').disabled = false;
+  state.loading = { start: performance.now(), percent: 0, phase: 'starting', source, target };
+  $('cancelBtn').disabled = true;   // until the server has started the run
   showWorkspace(true);
   $('loadingBox').hidden = false;
   renderEndpoints();
@@ -572,6 +581,7 @@ function renameKeys() {
 
 function renderTree() {
   const tree = $('tree');
+  renderPicked();
   if (!state.result) { tree.innerHTML = ''; return; }
 
   const changes = visibleChanges();
@@ -619,7 +629,6 @@ function renderTree() {
   const scroll = $('treeWrap').scrollTop;
   tree.innerHTML = html;
   $('treeWrap').scrollTop = scroll;
-  renderPicked();
 }
 
 // A group or type header with a check box that selects every deployable object below it.
@@ -737,6 +746,22 @@ function selectObject(key) {
   if (change) loadDetail(change);
 }
 
+// Opens an object from the risk or rename view. A filter, a search or a closed group that hides its
+// row is undone first, otherwise the jump would end in a tree without a selected object.
+function goToObject(key) {
+  const change = state.result?.changes.find((c) => objKey(c) === key);
+  if (change && !visibleChanges().includes(change)) {
+    $('search').value = '';
+    $('typeFilter').value = '';
+  }
+  if (change) {
+    state.collapsed.delete(change.action);
+    state.collapsed.delete(`${change.action}#${change.objectType}`);
+  }
+  showView('tree');
+  selectObject(key);
+}
+
 // Up and down move through the objects of the tree, right and left open and close the selected one,
 // space includes or leaves out the selected object.
 function onTreeKey(e) {
@@ -776,7 +801,7 @@ function selectAll(on) {
 
 function renderSummary() {
   const r = state.result;
-  if (!r) { $('summaryBar').innerHTML = ''; return; }
+  if (!r) { $('summaryBar').innerHTML = ''; $('noticeBar').hidden = true; return; }
   const chip = (cls, key, n) => `<span class="chip ${cls}"><b>${num(n)}</b> ${esc(t(key))}</span>`;
   $('summaryBar').innerHTML =
     chip('delete', 'countDelete', r.deleteCount) + chip('change', 'countChange', r.changeCount) +
@@ -899,8 +924,9 @@ function renderDetail() {
   const useScript = hasScript && !$('showCanonical').checked && !scriptsSame;
   const left = useScript ? d.sourceScript : d.sourceText;
   const right = useScript ? d.targetScript : d.targetText;
-  const leftExists = change.action !== 'Add';
-  const rightExists = change.action !== 'Delete';
+  // The source is on the left. An object to add is only there, an object to delete only on the target.
+  const leftExists = change.action !== 'Delete';
+  const rightExists = change.action !== 'Add';
 
   const rows = alignLines(leftExists ? left ?? '' : '', rightExists ? right ?? '' : '');
   state.hunks = hunkStarts(rows);
@@ -1386,8 +1412,7 @@ $('renameWrap').addEventListener('click', (e) => {
   const key = e.target.dataset.goto;
   if (!key) return;
   e.preventDefault();
-  showView('tree');
-  selectObject(key);
+  goToObject(key);
 });
 
 $('scriptBtn').addEventListener('click', openScript);
@@ -1409,8 +1434,7 @@ $('riskWrap').addEventListener('click', (e) => {
   const key = e.target.dataset.goto;
   if (!key) return;
   e.preventDefault();
-  showView('tree');
-  selectObject(key);
+  goToObject(key);
 });
 
 $('settingsBtn').addEventListener('click', openSettings);
