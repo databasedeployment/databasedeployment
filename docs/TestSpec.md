@@ -160,6 +160,8 @@ Boundaries: positions 0, 1, n and n+1. A single job runs without any selection.
 
 Boundary: 0 and 1 rows.
 
+<!-- pagebreak -->
+
 **Migration file names** (FR-29 to FR-31, `V###__description.sql`)
 
 | Class | Condition (example) | Expected |
@@ -483,13 +485,12 @@ Section 4.2. Sessions need users outside the team and follow the release of v1.0
 
 ### 4.1 Implementation Summary and Test Coverage
 
-**Build:** tag `v1.0.0` on `main`. The results were obtained on the release candidate, whose source tree is identical to
-the tagged release.  
+**Build:** tag `v1.0.0` on `main`, commit `cc8f7fc`, released on 24 December after the fixes of the final test round.  
 **Test environment:** `windows-latest` with SQL Server Express LocalDB and Windows authentication, `ubuntu-latest` with the
 SQL Server 2022 container and a SQL login, .NET 8 SDK from `global.json`. Manual runs on macOS (Apple M4) against SQL
 Server 2022 in Docker, plus a Linux container. Data: fixtures `dev.sql`,
 `prod.sql`, `layers.sql` (DEV and PROD) and the two 10,000 object benchmark databases.  
-**Execution period and tester(s):** 21 to 22 December 2026. CI runs unit and integration tests. Mücahit Günay and Enes Birol Tatlı run
+**Execution period and tester(s):** 21 to 24 December 2026. CI runs unit and integration tests. Mücahit Günay and Enes Birol Tatlı run
 the black box cases, the other members their Section 3 tests.
 
 Each test ID counts once with its latest status. A UNIT or IT class passes only when all its methods pass on both CI legs.
@@ -498,11 +499,11 @@ BB-40 has no feature in v1.0.0 and is the only case not implemented.
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---:|---:|---:|---:|---:|---:|
-| Integration | 10 | 10 | 10 | 0 | 0 | 0 |
+| Integration | 11 | 11 | 11 | 0 | 0 | 0 |
 | Black box | 48 | 47 | 46 | 0 | 0 | 2 |
-| Unit | 89 | 89 | 88 | 0 | 1 | 0 |
+| Unit | 93 | 93 | 92 | 0 | 1 | 0 |
 | Additional tests | 17 | 17 | 14 | 0 | 0 | 3 |
-| **Total** | 164 | 163 | 158 | 0 | 1 | 5 |
+| **Total** | 169 | 168 | 163 | 0 | 1 | 5 |
 
 **Coverage method:** Option 1, code coverage measured with a test tool.
 
@@ -535,44 +536,47 @@ Core is above the NFR-11 target of 80%.
 
 ### 4.2 Test Execution Results
 
-R-04 to R-06 and R-18 to R-20 ran on the build of Section 4.1, the other runs on an earlier candidate without the fixes. Passed
-classes share one row, with case counts per component.
+R-22 to R-30 ran on the build of Section 4.1. The earlier runs are kept for the failures they found.
 
 | Run ID | Test ID | Expected result | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|---|
-| R-01, 02 | All UNIT, IT (macOS, CI Ubuntu) | All pass | 1,841 and 1,840 passed | Passed | trx, CI log |
 | R-03 | All UNIT, IT (CI Windows) | All pass | 13 failed (UNIT-57, IT-01, 02, 06) | Failed | D-01, D-02 |
-| R-04, 05, 06 | All UNIT, IT (macOS, CI Ubuntu, CI Windows) | All pass | 1,843, 1,842, 1,842 passed, 0 failed | Passed | trx, CI logs |
-| R-04 to 06 | UNIT except 04, IT | All pass | Cases: CMP-01 23, CMP-02 501, CMP-03 118, CMP-04 244, CMP-05 558, CMP-06 207, CMP-07 119, IT 43 | Passed | trx, logs |
-| R-04 to 06 | UNIT-04 | All pass | 31 pass, the Secret Service case needs a Linux desktop | Blocked | trx |
-| R-07 | BB-07 to 13, 15 to 26, 30 to 35, 41 to 43, 46 to 48 | As in 2.3.2 | As expected, BB-19, 20 via IT-05, UNIT-37 | Passed | CLI logs |
 | R-07 | BB-36, 44 | As in 2.3.2 | Exit code 2, hand written migration kept earlier batches | Failed | D-05, D-06 |
-| R-08 | BB-02 to 06, 14, 28, 29 | As in 2.3.2 | As expected, Msg 4901 with level, state, line | Passed | API logs |
-| R-09 | BB-01, 12, 21, 27, 37 to 39 | As in 2.3.2 | 15 browser checks pass, Windows login via R-06 | Passed | screenshots |
-| R-10 to 17 | SEC, PERF, LOAD | Section 3 | Section 4.3 | 4.3 | logs |
-| R-18 | BB-36 | Exit code 1 | Path named, exit code 1, unwritable script still 2 | Passed | CLI log |
-| R-18 | BB-44 | Rolled back | Generated V002 fails, nothing left, V003 not started | Passed | CLI log |
-| R-19 | SEC-04, 06 | Section 3 | Section 4.3, D-07 list under `~/.config` | Passed | logs |
-| R-20 | BB-01, 12, 21, 27, 37 to 39 | As in 2.3.2 | 15 browser checks pass again | Passed | screenshots |
+| R-10 | SEC-04, 06 | Section 3 | Deployment failed, one vulnerable package | Failed | D-03, D-04 |
+| R-04, 06, 18, 19 | IDs of D-01 to D-07 | All pass | As expected | Passed | trx, CI and CLI logs |
+| R-21 | BB-01, 04, 08, 12, 14, 17, 27, 29, 37, UNIT-05 | As in 2.3.2 | Every button clicked, AdventureWorks deployed, seven defects | Failed | D-08 to D-14 |
+| R-22 to 24 | UNIT except 04, IT (macOS, CI Ubuntu, CI Windows) | All pass | 1,873, 1,872, 1,872 passed, 0 failed. Cases: CMP-01 24, CMP-02 503, CMP-03 118, CMP-04 244, CMP-05 566, CMP-06 207, CMP-07 137, IT 44 | Passed | trx, CI logs |
+| R-22 to 24 | UNIT-04 | All pass | 31 pass, the Secret Service case needs a Linux desktop | Blocked | trx |
+| R-25 | BB-07 to 13, 15 to 26, 30 to 36, 41 to 44, 46 to 48 | As in 2.3.2 | As expected, BB-19, 20, 25 via IT-05, UNIT-37, 65 | Passed | CLI logs |
+| R-26 | BB-02 to 06, 14, 28, 29 | As in 2.3.2 | As expected, Msg 4901 with level, state, line | Passed | API logs |
+| R-27 | BB-01, 12, 21, 27, 37 to 39 | As in 2.3.2 | 86 WebKit and 15 Chrome checks pass, Windows login via R-24 | Passed | logs, screenshots |
+| R-28 to 30 | SEC, PERF, LOAD | Section 3 | Section 4.3 | Passed | logs |
 | None | BB-40, 45, UAT-01 to 03 | Section 3 | Not executed | Not run | None |
 
 **Failures, blockers, and retests:**
 
 | Defect / issue ID | Affected test ID(s) | Observed problem and impact | Corrective action | Retest build / run | Current status |
 |---|---|---|---|---|---|
-| D-01 | UNIT-57 | `GO` pattern missed CRLF lines, Windows scripts lacked guards | Pattern accepts CRLF, WBS-6.4 | R-06 | Closed |
-| D-02 | IT-01, 02, 06 | LocalDB rejects the test plan guides | Plan guides only outside Express, WBS-4.3, 6.3 | R-06 | Closed |
-| D-03 | SEC-04 | `]` not doubled in table scripts, deployment failed | Quoting with `SqlName`, WBS-6.3 | R-04, R-19 | Closed |
-| D-04 | SEC-06 | `System.Security.Cryptography.Pkcs` 8.0.1, High advisory | Pin 8.0.2, release readiness | R-19 | Closed |
-| D-05 | BB-36 | Unwritable report changed the exit code | Report errors keep the exit code, WBS-12.1 | R-04, R-18 | Closed |
-| D-06 | BB-44 | Texts promised a rollback for hand written migrations | Texts corrected, WBS-12.1, release readiness | R-18 | Closed |
-| D-07 | None | Linux recent list in the working folder without `~/.config` | Folder created, WBS-13.3 | R-19 | Closed |
+| D-01 | UNIT-57 | `GO` pattern missed CRLF lines, Windows scripts lacked guards | Pattern accepts CRLF | R-06 | Closed |
+| D-02 | IT-01, 02, 06 | LocalDB rejects the test plan guides | Plan guides only outside Express | R-06 | Closed |
+| D-03 | SEC-04 | `]` not doubled in table scripts, deployment failed | Quoting with `SqlName` | R-04, R-19 | Closed |
+| D-04 | SEC-06 | `System.Security.Cryptography.Pkcs` 8.0.1, High advisory | Pin 8.0.2 | R-19 | Closed |
+| D-05 | BB-36 | Unwritable report changed the exit code | Report errors keep the exit code | R-04, R-18 | Closed |
+| D-06 | BB-44 | Texts promised a rollback for hand written migrations | Texts corrected | R-18 | Closed |
+| D-07 | None | Linux recent list in the working folder without `~/.config` | Folder created | R-19 | Closed |
+| D-08 | BB-12, 37 | Added and removed objects on the wrong side, both texts empty | Sides corrected, PR #97 | R-27 | Closed |
+| D-09 | BB-04 | Saved password sent to another server after its name was edited | Used only for its own server and login, PR #93 | R-26 | Closed |
+| D-10 | BB-01, 14, 27, 37 | Databases of an earlier login listed, pair changeable during a comparison, Run active without a script | State follows the request, PR #93, #95, #97 | R-27 | Closed |
+| D-11 | BB-29 | Stopped run reported as failed | Own message, PR #95 | R-22, 26 | Closed |
+| D-12 | BB-17 | AdventureWorks not deployable: function order, `COLLATE` on alias types, view indexes | Script builder, PR #95 | R-25 | Closed |
+| D-13 | UNIT-05 | Full-text columns without a type column not read | Query, PR #93 | R-22 | Closed |
+| D-14 | BB-08 | `probe` stopped after a timeout, counted built-in objects as gaps | Reconnect, filters, PR #91 | R-22, 25 | Closed |
 
-**Summary of failures and outstanding risks:** The earlier candidate failed eight IDs through two product defects (D-01,
-D-03), a vulnerable package (D-04), two deviations from the documents (D-05, D-06) and LocalDB test data
-(D-02). D-07 was found outside the planned cases. All seven are fixed and retested. Open: UNIT-04 (Blocked), BB-45 and
-UAT-01 to 03 (before the demo), BB-40 (out of scope), NFR-12 (SQL Server 2016, Azure SQL) and the documented limitation
-that a hand written migration without its own transaction can leave earlier batches applied.
+**Summary of failures and outstanding risks:** The final round clicked every web control and deployed the
+AdventureWorks sample, which gave D-08 to D-14. All fourteen defects are fixed and retested. Open: UNIT-04 (Blocked), BB-45,
+UAT-01 to 03, BB-40 (out of scope), NFR-12 (SQL Server 2016, Azure SQL) and the deployment of full-text indexes, which no test
+server supports. Known limitations: a hand written migration without its own transaction can leave earlier batches applied,
+and after a server restart the driver repeats its last connection error for a few seconds.
 
 ### 4.3 Additional Test Results
 
