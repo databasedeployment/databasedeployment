@@ -112,13 +112,19 @@ public sealed class RecentConnections
         }
     }
 
-    /// <summary>Resolves the password of a saved connection on the server side.</summary>
-    public string? ResolvePassword(string? id)
+    /// <summary>
+    /// Resolves the password of a saved connection on the server side. The password only goes to the
+    /// server and login it was saved for. When the user picks a saved connection and then types
+    /// another server or user name, there is no saved password for that.
+    /// </summary>
+    public string? ResolvePassword(string? id, string server, string? userName)
     {
         if (string.IsNullOrEmpty(id)) return null;
         lock (_gate)
         {
-            var entry = _entries.FirstOrDefault(e => e.Id == id);
+            var entry = _entries.FirstOrDefault(e => e.Id == id
+                && string.Equals(e.Server, server, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(e.UserName ?? string.Empty, userName ?? string.Empty, StringComparison.OrdinalIgnoreCase));
             return entry?.ProtectedPassword is null ? null : _protector.Unprotect(entry.ProtectedPassword);
         }
     }

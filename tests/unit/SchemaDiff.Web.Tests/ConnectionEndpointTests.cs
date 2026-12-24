@@ -96,4 +96,24 @@ public sealed class ConnectionEndpointTests : IClassFixture<WebAppFactory>
         Assert.Equal(SqlAuthentication.SqlLogin, info.Authentication);
         Assert.Equal("Stored!1", info.Password);
     }
+
+    [Theory]
+    [InlineData("db04", "deployer")]
+    [InlineData("db03", "someone-else")]
+    public void A_saved_password_is_not_sent_to_another_server_or_login(string server, string user)
+    {
+        _factory.Recent.Remember(new SqlConnectionInfo
+        {
+            Server = "db03",
+            Authentication = SqlAuthentication.SqlLogin,
+            UserName = "deployer",
+            Password = "Stored!3",
+        }, rememberPassword: true);
+        var id = _factory.Recent.All.First(e => e.Server == "db03").Id;
+
+        var info = ConnectionMapping.ToConnectionInfo(
+            new ConnectionDto(Server: server, Authentication: "SqlLogin", UserName: user, Id: id), _factory.Recent);
+
+        Assert.Null(info.Password);
+    }
 }
