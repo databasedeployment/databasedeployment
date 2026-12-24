@@ -138,7 +138,15 @@ public static class ModuleScriptGenerator
         hadCycle |= alterCycle;
         var alterByKey = alters.ToDictionary(d => d.Key, comparer);
         foreach (var key in alterKeys)
+        {
+            if (IsIndexOnlyChange(alterByKey[key]))
+            {
+                EmitViewIndexes(body, key, result);
+                included.Add(key);
+                continue;
+            }
             EmitModule(body, key, result, options, isCreate: false, IsStateOnlyChange(alterByKey[key], result), included, skipped);
+        }
 
         // DROP SCHEMA only works on an empty schema, so it runs after everything in it is gone.
         foreach (var schema in schemasToDrop.OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase))
@@ -219,6 +227,15 @@ public static class ModuleScriptGenerator
         sb.AppendLine(definition);
         sb.AppendLine("GO");
 
+        // CREATE VIEW has no indexes and ALTER VIEW drops the ones there are, so an indexed view gets
+        // all of its indexes back.
+        if (key.Kind == ObjectKind.View && snapshot.IndexDefinitions is { Count: > 0 } indexes)
+        {
+            foreach (var statement in TableScriptGenerator.ViewIndexes(Qualified(key), indexes))
+                sb.AppendLine(statement);
+            sb.AppendLine("GO");
+        }
+
         // A new trigger starts enabled and ALTER TRIGGER keeps the state the target had, so the
         // state of the source is written whenever the result would differ from it.
         if ((key.Kind == ObjectKind.DdlTrigger || (key.Kind == ObjectKind.Trigger && snapshot.Parent is not null))
@@ -253,6 +270,27 @@ public static class ModuleScriptGenerator
                && ObjectKeyComparer.CaseInsensitive.Equals(parent, targetParent)
                && source.IsDisabled is not null
                && source.IsDisabled != target.IsDisabled;
+    }
+
+    /// <summary>
+    /// A view whose text is equal and whose indexes differ. It needs no ALTER VIEW, which would drop the
+    /// equal indexes as well.
+    /// </summary>
+    private static bool IsIndexOnlyChange(ObjectDiff diff) =>
+        diff.Key.Kind == ObjectKind.View && diff.ChangedParts.Contains("indexes")
+        && diff.ChangedParts.All(p => p == "indexes" || ScriptParts.Shared.Contains(p));
+
+    private static void EmitViewIndexes(StringBuilder sb, ObjectKey key, CompareResult result)
+    {
+        // Indexes of a view need both settings ON, whatever the module before it was created with.
+        sb.AppendLine("SET ANSI_NULLS ON;");
+        sb.AppendLine("SET QUOTED_IDENTIFIER ON;");
+        sb.AppendLine("GO");
+        foreach (var statement in TableScriptGenerator.ViewIndexChanges(
+                     Qualified(key), result.Source.Objects[key], result.Target.Objects[key]))
+            sb.AppendLine(statement);
+        sb.AppendLine("GO");
+        sb.AppendLine();
     }
 
     private static bool ParentWillExist(ObjectKey parent, CompareResult result, ScriptOptions options)

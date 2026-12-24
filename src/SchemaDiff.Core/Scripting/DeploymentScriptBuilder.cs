@@ -109,8 +109,8 @@ public enum SectionPhase
 
 /// <summary>
 /// Composes the section generators into one deployment script. Sections run in dependency order:
-/// new schemas, users and roles, types and the other objects tables build on, new functions that
-/// tables call, tables, modules, plan guides, permissions and extended properties, then the drops of removed types, principals
+/// new schemas, users and roles, types and the other objects tables build on, removed views,
+/// new functions that tables call, tables, modules, plan guides, permissions and extended properties, then the drops of removed types, principals
 /// and schemas, which only work once nothing uses them any more. Every section sees the same
 /// comparison, already reduced to the selected objects.
 ///
@@ -164,6 +164,7 @@ public static class DeploymentScriptBuilder
         new("New schemas", DeploymentSection.Schemas, new HashSet<ObjectKind> { ObjectKind.Schema }, NewSchemas),
         new("Users and roles", DeploymentSection.Security, RoleScriptGenerator.HandledKinds, Principals),
         new("Types, sequences, synonyms and partitioning", DeploymentSection.Types, TypeScriptGenerator.HandledKinds, Types),
+        new("Removed views", DeploymentSection.Modules, NoKinds, RemovedViews),
         new("Functions used by tables", DeploymentSection.Modules, NoKinds, TableFunctions),
         new("Tables", DeploymentSection.Tables, new HashSet<ObjectKind> { ObjectKind.Table }, Tables),
         new("Removed and changed plan guides", DeploymentSection.Settings, new HashSet<ObjectKind> { ObjectKind.PlanGuide }, PlanGuideDrops),
@@ -499,6 +500,39 @@ public static class DeploymentScriptBuilder
         return needed;
     }
 
+    /// <summary>
+    /// A view WITH SCHEMABINDING blocks dropping and altering the tables it reads (Msg 3729), so removed
+    /// views go before the tables. A view that a function reads stays in the module section, which
+    /// drops the function first.
+    /// </summary>
+    private static SectionOutput RemovedViews(CompareResult result, SectionContext context)
+    {
+        var early = ViewsDroppedEarly(result, context.Options);
+        if (early.Count == 0) return new SectionOutput(string.Empty, [], []);
+        var script = ModuleScriptGenerator.Generate(
+            With(result, result.Differences.Where(d => early.Contains(d.Key)).ToList()), ModuleOptions(context));
+        return new SectionOutput(script.Sql, script.Included, script.Skipped, script.HadDependencyCycle);
+    }
+
+    private static HashSet<ObjectKey> ViewsDroppedEarly(CompareResult result, DeploymentOptions options)
+    {
+        var comparer = ObjectKeyComparer.CaseInsensitive;
+        if (!options.IncludeDrops) return new HashSet<ObjectKey>(comparer);
+
+        // Views that a function reads, directly or through another view.
+        var blocked = new HashSet<ObjectKey>(comparer);
+        var pending = new Stack<ObjectKey>(result.Target.References.Keys.Where(k => k.Kind
+            is ObjectKind.ScalarFunction or ObjectKind.InlineTableFunction or ObjectKind.TableFunction));
+        while (pending.TryPop(out var key))
+            foreach (var reference in result.Target.References.GetValueOrDefault(key) ?? [])
+                if (reference.Kind == ObjectKind.View && blocked.Add(reference)) pending.Push(reference);
+
+        return result.Differences
+            .Where(d => d.Kind == DiffKind.Removed && d.Key.Kind == ObjectKind.View && !blocked.Contains(d.Key))
+            .Select(d => d.Key)
+            .ToHashSet(comparer);
+    }
+
     private static ScriptOptions ModuleOptions(SectionContext context) => new()
     {
         WrapInTransaction = false,
@@ -511,6 +545,7 @@ public static class DeploymentScriptBuilder
     private static SectionOutput Modules(CompareResult result, SectionContext context)
     {
         var written = FunctionsUsedByTables(result);
+        written.UnionWith(ViewsDroppedEarly(result, context.Options));
         var rest = With(result, result.Differences
             .Where(d => d.Key.Kind != ObjectKind.Schema && !written.Contains(d.Key)).ToList());
         var script = ModuleScriptGenerator.Generate(rest, ModuleOptions(context));

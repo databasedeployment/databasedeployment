@@ -20,6 +20,8 @@ public sealed record ExtendedPropertyScriptResult(
 ///
 /// The section runs after every object exists. A property of a column that safe mode held back is
 /// guarded by COL_LENGTH, so a missing column skips the statement instead of failing the deployment.
+/// Dropping an index also drops its properties, so those statements look at what is there when they run
+/// and an index that the script creates again gets its properties back.
 /// </summary>
 public static class ExtendedPropertyScriptGenerator
 {
@@ -42,7 +44,8 @@ public static class ExtendedPropertyScriptGenerator
             var source = result.Source.Objects.GetValueOrDefault(host);
             var wanted = Properties(source);
             var current = diff.Kind == DiffKind.Added ? [] : Properties(result.Target.Objects.GetValueOrDefault(host));
-            if (wanted.Count == current.Count && wanted.All(p => current.TryGetValue(p.Key, out var v) && v == p.Value)) continue;
+            var rebuilt = IndexesRebuilt(diff) && wanted.Keys.Any(k => IsIndex(k.Scope));
+            if (!rebuilt && wanted.Count == current.Count && wanted.All(p => current.TryGetValue(p.Key, out var v) && v == p.Value)) continue;
 
             if (diff.Kind == DiffKind.Added && created is not null && !created.Contains(host))
             {
@@ -66,6 +69,8 @@ public static class ExtendedPropertyScriptGenerator
                     statements.Add(Call("sp_addextendedproperty", host, levels, scope, name, value));
                 else if (!string.Equals(existing, value, StringComparison.Ordinal))
                     statements.Add(Call("sp_updateextendedproperty", host, levels, scope, name, value));
+                else if (rebuilt && IsIndex(scope))
+                    statements.Add(Call("sp_addextendedproperty", host, levels, scope, name, value));
             }
 
             foreach (var statement in statements) sb.AppendLine(statement);
@@ -113,11 +118,36 @@ public static class ExtendedPropertyScriptGenerator
         for (var i = 0; i < all.Count; i++)
             args.Add($"@level{i}type = N'{all[i].Type}', @level{i}name = N'{Literal(all[i].Name)}'");
 
+        if (IsIndex(scope)) return IndexCall(procedure, host, scope[6..], name, string.Join(", ", args));
+
         var call = $"EXEC sys.{procedure} {string.Join(", ", args)};";
         if (column is null || host.Kind is not (ObjectKind.Table or ObjectKind.View)) return call;
 
         // A column held back by safe mode is missing on the target, its property is left alone.
         return $"IF COL_LENGTH(N'{Literal(Qualified(host))}', N'{Literal(column)}') IS NOT NULL{Environment.NewLine}    {call}";
+    }
+
+    private static bool IsIndex(string scope) => scope.StartsWith("index:", StringComparison.Ordinal);
+
+    /// <summary>Whether the script may have dropped and created indexes of the object. ALTER VIEW drops all of them.</summary>
+    private static bool IndexesRebuilt(ObjectDiff diff) => diff.Kind == DiffKind.Changed
+        && (diff.ChangedParts.Contains("indexes")
+            || (diff.Key.Kind == ObjectKind.View && diff.ChangedParts.Any(p => !ScriptParts.Shared.Contains(p))));
+
+    /// <summary>
+    /// A property of an index. It is dropped or updated only when it is still there, and added only when
+    /// the index exists without it.
+    /// </summary>
+    private static string IndexCall(string procedure, ObjectKey host, string index, string name, string args)
+    {
+        var onIndex = $"SELECT 1 FROM sys.indexes AS i WHERE i.object_id = OBJECT_ID(N'{Literal(Qualified(host))}') AND i.name = N'{Literal(index)}'";
+        var withProperty = "SELECT 1 FROM sys.indexes AS i INNER JOIN sys.extended_properties AS p " +
+            $"ON p.class = 7 AND p.major_id = i.object_id AND p.minor_id = i.index_id AND p.name = N'{Literal(name)}' " +
+            $"WHERE i.object_id = OBJECT_ID(N'{Literal(Qualified(host))}') AND i.name = N'{Literal(index)}'";
+        if (procedure == "sp_dropextendedproperty")
+            return $"IF EXISTS ({withProperty}){Environment.NewLine}    EXEC sys.{procedure} {args};";
+        return $"IF EXISTS ({withProperty}){Environment.NewLine}    EXEC sys.sp_updateextendedproperty {args};{Environment.NewLine}" +
+               $"ELSE IF EXISTS ({onIndex}){Environment.NewLine}    EXEC sys.sp_addextendedproperty {args};";
     }
 
     private static IEnumerable<KeyValuePair<(string Scope, string Name), string>> Sorted(
