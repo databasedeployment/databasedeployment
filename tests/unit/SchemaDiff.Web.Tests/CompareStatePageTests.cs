@@ -26,4 +26,23 @@ public sealed class CompareStatePageTests : IClassFixture<WebAppFactory>
         Assert.Contains("const leftExists = change.action !== 'Delete';", render);
         Assert.Contains("const rightExists = change.action !== 'Add';", render);
     }
+
+    [Fact]
+    public async Task The_pair_is_locked_while_a_comparison_or_a_script_runs()
+    {
+        var render = await Function("renderEndpoints");
+
+        Assert.Contains("const busy = Boolean(state.loading) || state.executing;", render);
+        Assert.Contains("for (const id of ['sourceBtn', 'targetBtn', 'swapBtn']) $(id).disabled = busy;", render);
+    }
+
+    [Fact]
+    public async Task A_comparison_that_does_not_start_leaves_no_old_result()
+    {
+        var compare = await Function("compare");
+
+        var clear = compare.IndexOf("renderAll();", StringComparison.Ordinal);
+        Assert.InRange(clear, 0, compare.IndexOf("fetch('/api/compare'", StringComparison.Ordinal));
+        Assert.Contains("stopLoading();\n    setStatus({ text: error.message }, 'error');", compare.ReplaceLineEndings("\n"));
+    }
 }
