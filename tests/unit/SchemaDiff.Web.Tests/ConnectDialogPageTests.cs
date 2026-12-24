@@ -73,6 +73,25 @@ public sealed partial class ConnectDialogPageTests : IClassFixture<WebAppFactory
     }
 
     [Fact]
+    public async Task A_database_list_for_outdated_details_is_dropped()
+    {
+        var script = await _client.GetStringAsync("/app.js");
+
+        Assert.Contains("const outdated = () => sig !== dbLoadingSig;", script);
+        Assert.Contains("if (outdated()) return false;", script);
+        Assert.Contains("if (sig === dbLoadingSig || sig === dbLoadedSig) return;", script);
+    }
+
+    [Fact]
+    public async Task Escape_closes_the_dialog_wherever_the_focus_is()
+    {
+        var script = await _client.GetStringAsync("/app.js");
+
+        // Safari does not focus a clicked button, so a handler on the dialog itself would miss the key.
+        Assert.Contains("else if (!$('connDialog').hidden) closeConnect();", script);
+    }
+
+    [Fact]
     public async Task The_unsupported_method_message_of_the_backend_is_translated()
     {
         var localization = await _client.GetStringAsync("/localization.js");

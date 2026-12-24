@@ -27,9 +27,9 @@ const I18N = {
     couldNotList: 'Could not list the databases.', databasesFound: '{n} databases found.',
     testing: 'testing…', couldNotConnect: 'Could not connect.',
     connectedAs: 'Connected to {server} ({version}) as {login}',
-    serverRequired: 'Server name is required.', databaseRequired: 'Select a database.',
+    serverRequired: 'Server name is required.', serverTooLong: 'Server name is longer than 128 characters.', databaseRequired: 'Select a database.',
     windowsAuthOnly: 'Windows Authentication is only available when SchemaDiff runs on Windows. Use SQL Server Authentication.',
-    compare: 'Compare', startingCompare: 'Starting the comparison…', couldNotStart: 'The comparison could not be started.',
+    compare: 'Compare', compareCancelled: 'The comparison was cancelled.', startingCompare: 'Starting the comparison…', couldNotStart: 'The comparison could not be started.',
     connectionLost: 'The connection to the backend was lost.', cancelCompare: 'Cancel',
     phaseConnecting: 'Connecting to both databases…', phaseExtracting: 'Reading the catalogs…',
     phaseBuilding: 'Building the schema models…', phaseComparing: 'Comparing…', phaseDone: 'Finishing…',
@@ -136,9 +136,9 @@ const I18N = {
     couldNotList: 'Veritabanları listelenemedi.', databasesFound: '{n} veritabanı bulundu.',
     testing: 'sınanıyor…', couldNotConnect: 'Bağlanılamadı.',
     connectedAs: '{server} ({version}) sunucusuna {login} olarak bağlanıldı',
-    serverRequired: 'Sunucu adı zorunlu.', databaseRequired: 'Bir veritabanı seçin.',
+    serverRequired: 'Sunucu adı zorunlu.', serverTooLong: 'Sunucu adı 128 karakterden uzun.', databaseRequired: 'Bir veritabanı seçin.',
     windowsAuthOnly: 'Windows Kimlik Doğrulaması yalnızca SchemaDiff Windows üzerinde çalışırken kullanılabilir. SQL Server Kimlik Doğrulaması kullanın.',
-    compare: 'Karşılaştır', startingCompare: 'Karşılaştırma başlatılıyor…', couldNotStart: 'Karşılaştırma başlatılamadı.',
+    compare: 'Karşılaştır', compareCancelled: 'Karşılaştırma iptal edildi.', startingCompare: 'Karşılaştırma başlatılıyor…', couldNotStart: 'Karşılaştırma başlatılamadı.',
     connectionLost: 'Sunucuyla bağlantı koptu.', cancelCompare: 'İptal',
     phaseConnecting: 'İki veritabanına bağlanılıyor…', phaseExtracting: 'Kataloglar okunuyor…',
     phaseBuilding: 'Şema modelleri oluşturuluyor…', phaseComparing: 'Karşılaştırılıyor…', phaseDone: 'Bitiriliyor…',
@@ -345,6 +345,8 @@ function uiLabel(text, language) {
 // Messages the backend sends in English, mapped to their keys so they can be shown in Turkish too.
 const SERVER_MESSAGES = {
   'Server name is required.': 'serverRequired',
+  'Server name is longer than 128 characters.': 'serverTooLong',
+  'The comparison was cancelled.': 'compareCancelled',
   'Windows Authentication is only available when SchemaDiff runs on Windows. Use SQL Server Authentication.': 'windowsAuthOnly',
 };
 

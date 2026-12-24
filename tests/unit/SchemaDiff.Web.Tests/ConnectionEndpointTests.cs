@@ -34,6 +34,21 @@ public sealed class ConnectionEndpointTests : IClassFixture<WebAppFactory>
         Assert.Contains("Server name is required", await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("/api/connections/test")]
+    [InlineData("/api/connections/databases")]
+    [InlineData("/api/compare")]
+    public async Task A_server_name_that_is_too_long_is_refused(string url)
+    {
+        var connection = new ConnectionDto(Server: new string('x', 129), Database: "Sales", Authentication: "SqlLogin");
+        object body = url == "/api/compare" ? new CompareRequest(connection, connection, null) : connection;
+
+        var response = await _client.PostAsJsonAsync(url, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("longer than 128 characters", await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task A_failed_connection_test_is_reported_in_the_body()
     {

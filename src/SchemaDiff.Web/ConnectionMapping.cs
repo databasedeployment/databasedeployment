@@ -29,6 +29,15 @@ public static class ConnectionMapping
         };
     }
 
+    /// <summary>The longest server name SqlClient accepts. A longer one throws while the connection string is built.</summary>
+    private const int MaxServerLength = 128;
+
+    /// <summary>What is wrong with the server name, or null when it can be used.</summary>
+    public static string? ServerNameError(string? server) =>
+        string.IsNullOrWhiteSpace(server) ? "Server name is required."
+        : server.Trim().Length > MaxServerLength ? $"Server name is longer than {MaxServerLength} characters."
+        : null;
+
     /// <summary>"SqlLogin" in any casing is SQL Server Authentication, anything else Windows Authentication.</summary>
     public static SqlAuthentication ParseAuthentication(string? value) =>
         string.Equals(value, "SqlLogin", StringComparison.OrdinalIgnoreCase)
