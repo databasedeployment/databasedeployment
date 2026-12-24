@@ -97,7 +97,6 @@ public class CoverageProbeTests
 
     [Theory]
     [InlineData("CLR (assembly) types")]
-    [InlineData("Auto-created statistics (runtime artifacts, out of scope)")]
     [InlineData("Extended properties (other classes)")]
     [InlineData("Row-Level Security (security policies)")]
     [InlineData("Service Broker (queues, services, contracts)")]
@@ -123,6 +122,32 @@ public class CoverageProbeTests
         Assert.Null(failed.Count);
         Assert.Equal("Invalid object name 'sys.security_policies'.", failed.Error);
         Assert.All(items.Where(i => i.Error is null), i => Assert.Equal(3, i.Count));
+    }
+
+    [Fact]
+    public async Task A_broken_connection_does_not_stop_the_other_probes()
+    {
+        var calls = 0;
+
+        var items = await CoverageProbe.CountAsync((_, _) => ++calls == 2
+            ? throw new InvalidOperationException("BeginExecuteReader requires an open and available Connection.")
+            : Task.FromResult<object?>(0));
+
+        Assert.Equal(CoverageProbe.Probes.Length, items.Count);
+        Assert.Single(items, i => i.Error is not null);
+    }
+
+    [SkippableFact]
+    public async Task A_plain_database_has_no_gaps()
+    {
+        using var database = LiveDatabase.Create("probe_plain");
+        // The filter on Name makes the server create a statistic by itself.
+        database.Execute("CREATE TABLE dbo.T (Id int NOT NULL PRIMARY KEY, Name nvarchar(20) NULL);\nGO\n" +
+                         "INSERT dbo.T VALUES (1, N'a'), (2, N'b');\nGO\nSELECT COUNT(*) FROM dbo.T WHERE Name = N'a';");
+
+        var report = await CoverageProbe.RunAsync(database.ConnectionString);
+
+        Assert.Empty(report.Items.Where(i => i.Error is not null || (!i.Covered && i.Count > 0)).Select(i => i.Item));
     }
 
     [Fact]

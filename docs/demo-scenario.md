@@ -121,6 +121,8 @@ schemadiff script -s "$CONN;Database=SchemaDiff_LayersDev" -t "$CONN;Database=Sc
   Safe mode      : on
   Objects        : 3
   Held back      : 7 steps that lose data or fail on a table with rows
+      Table [dbo].[DimEmpty] ObsoleteCode: Column is dropped (varchar(10)), its data is lost
+      ...
       Table [dbo].[FactSale] TenantId: NOT NULL column without a default is added to a table with 5000 rows, it needs a backfill first
       ...
   Rollback       : layers.rollback.sql  (3 objects restored to the state before the script)

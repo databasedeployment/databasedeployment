@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using Microsoft.Data.SqlClient;
@@ -95,11 +96,11 @@ public static class CoverageProbe
         ("Settings", "Database scoped configurations", true, "SELECT COUNT(*) FROM sys.database_scoped_configurations WHERE is_value_default = 0"),
         ("Legacy", "CREATE RULE and CREATE DEFAULT objects", true, "SELECT COUNT(*) FROM sys.objects WHERE is_ms_shipped = 0 AND type IN ('R', 'D') AND parent_object_id = 0"),
 
-        // Not covered. A count above zero is a gap.
+        // Not covered. A count above zero is a gap. Built-in Service Broker objects are not counted, and
+        // auto-created statistics are left out because the server creates them by itself in every database.
         ("Module", UnreadableModulesItem, false, "SELECT COUNT(*) FROM sys.sql_modules m JOIN sys.objects o ON o.object_id = m.object_id WHERE o.is_ms_shipped = 0 AND m.definition IS NULL"),
         ("Type", "CLR (assembly) types", false, "SELECT COUNT(*) FROM sys.types WHERE is_user_defined = 1 AND is_assembly_type = 1"),
         ("Storage", "Filegroups other than PRIMARY", false, "SELECT COUNT(*) FROM sys.filegroups WHERE data_space_id > 1"),
-        ("Index", "Auto-created statistics (runtime artifacts, out of scope)", false, "SELECT COUNT(*) FROM sys.stats WHERE auto_created = 1"),
         ("Security", "Application roles", false, "SELECT COUNT(*) FROM sys.database_principals WHERE type = 'A'"),
         ("Security", "Row-Level Security (security policies)", false, "SELECT COUNT(*) FROM sys.security_policies"),
         ("Security", "Dynamic Data Masking columns", false, "SELECT COUNT(*) FROM sys.masked_columns"),
@@ -114,7 +115,7 @@ public static class CoverageProbe
         ("CLR", "CLR procedures and functions", false, "SELECT COUNT(*) FROM sys.objects WHERE is_ms_shipped = 0 AND type IN ('PC','FS','FT','AF')"),
         ("Table", "In-memory OLTP tables", false, "SELECT COUNT(*) FROM sys.tables WHERE is_memory_optimized = 1"),
         ("Table", "Graph node and edge tables", false, "SELECT COUNT(*) FROM sys.tables WHERE is_node = 1 OR is_edge = 1"),
-        ("Programmability", "Service Broker (queues, services, contracts)", false, "SELECT (SELECT COUNT(*) FROM sys.service_queues WHERE is_ms_shipped = 0) + (SELECT COUNT(*) FROM sys.services WHERE service_id > 5) + (SELECT COUNT(*) FROM sys.service_contracts WHERE service_contract_id > 5)"),
+        ("Programmability", "Service Broker (queues, services, contracts)", false, "SELECT (SELECT COUNT(*) FROM sys.service_queues WHERE is_ms_shipped = 0) + (SELECT COUNT(*) FROM sys.services WHERE service_id > 5) + (SELECT COUNT(*) FROM sys.service_contracts WHERE service_contract_id > 6)"),
         ("Integration", "External data sources and tables (PolyBase)", false, "SELECT (SELECT COUNT(*) FROM sys.external_data_sources) + (SELECT COUNT(*) FROM sys.external_tables)"),
     ];
 
@@ -150,6 +151,12 @@ public static class CoverageProbe
 
         var items = await CountAsync(async (sql, token) =>
         {
+            // A timeout can break the connection. The remaining probes then run on a new one.
+            if (connection.State != ConnectionState.Open)
+            {
+                await connection.CloseAsync();
+                await connection.OpenAsync(token);
+            }
             await using var command = new SqlCommand(sql, connection) { CommandTimeout = 60 };
             return await command.ExecuteScalarAsync(token);
         }, ct);
@@ -159,7 +166,8 @@ public static class CoverageProbe
 
     /// <summary>
     /// Runs every probe through <paramref name="scalar"/> one after the other. A database error
-    /// (a missing catalog view or a denied permission) is kept on the item and the next probe runs.
+    /// (a missing catalog view, a denied permission or a timeout) or a broken connection is kept on the
+    /// item and the next probe runs.
     /// Anything else, cancellation included, stops the probe.
     /// </summary>
     internal static async Task<IReadOnlyList<CoverageItem>> CountAsync(
@@ -174,7 +182,7 @@ public static class CoverageProbe
                 var value = await scalar(sql, ct);
                 items.Add(new CoverageItem(category, item, covered, Convert.ToInt64(value), null));
             }
-            catch (DbException ex)
+            catch (Exception ex) when (ex is DbException or InvalidOperationException)
             {
                 items.Add(new CoverageItem(category, item, covered, null, ex.Message.Split('\n')[0].Trim()));
             }
