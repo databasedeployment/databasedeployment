@@ -10,8 +10,8 @@
 | **Group name / number** | SegFault |
 | **Group members** | Mehmet Elhan (150220013), Ömer Faruk Yılmaz (150220057), Mücahit Günay (150220027), İsmail Yeşilyurt (150220009), Mustafa Talha Yıldırım (150220008), Enes Birol Tatlı (150230713) |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun |
-| **Submission date** | 2026-12-23 |
-| **Document version** | 1.0 |
+| **Submission date** | 2026-12-24 |
+| **Document version** | 1.1 |
 
 ---
 
@@ -25,6 +25,7 @@
 | 1.0 | 2026-12-23 | Mehmet Elhan | 2.3.2, 4.3 | Added | Black box cases, criteria |
 | 1.0 | 2026-12-23 | Mustafa Talha Yıldırım | 2.4.1, 4.1 | Added | Code structure, coverage method |
 | 1.0 | 2026-12-23 | Enes Birol Tatlı | 2.4.2, 2.4.3 | Added | Unit and integration tests, tools |
+| 1.1 | 2026-12-24 | All members | 1, 2, 3.2, 3.4, 4 | Modified | Five new test classes, defects D-08 to D-14, all results repeated on the released v1.0.0 |
 
 ---
 
@@ -39,8 +40,7 @@ Requirement and use case IDs (`FR-##`, `NFR-##`, `UC-##`) come from the Requirem
 to `CMP-08`) from the Design Specification v1.1. The AI assistant (CMP-08) is optional and not in v1.0.0, so UC-14 and FR-48
 to FR-51 are marked **Not run, out of scope v1.0.0**.
 
-Every WBS pull request was written test-first, so the tests run in CI on every change. All parts of v1.0.0 are merged
-and their tests are in the same tables. Test IDs stay the same from planning to execution.
+Version 1.1 reports the build released as v1.0.0 on 24 December. Test IDs stay the same from planning to execution.
 
 | Prefix | Meaning | Defined in |
 |---|---|---|
@@ -423,9 +423,9 @@ without `SCHEMADIFF_TEST_SQL`.
 
 ---
 
-## 3. Additional Tests (Plan)
+<!-- pagebreak -->
 
-These tests check non-functional requirements on the release candidate after the integration stage is green.
+## 3. Additional Tests (Plan)
 
 ### 3.1 Security Testing
 
@@ -444,7 +444,7 @@ AI privacy (NFR-14) is **Not applicable**, because v1.0.0 contains no AI code.
 ### 3.2 Performance Testing
 
 NFR-04 asks for comparing two 10,000+ object databases within 30 s on a local network, at least five times faster than DacFx.
-NFR-05 asks for the first progress update within 1 s. The benchmark tool `tools/SchemaDiff.Benchmark` (WBS-15.5, 15.6) creates two such databases on SQL
+NFR-05 asks for the first progress update within 1 s. The benchmark tool (WBS-15.5, 15.6) creates two such databases on SQL
 Server 2022 with all main object kinds and changes about 1% of the second. Each case runs five times after a warm-up, and the
 median, minimum and maximum are reported.
 
@@ -454,8 +454,6 @@ median, minimum and maximum are reported.
 | PERF-02 | Same pair with DacFx | Benchmark tool | DacFx median at least 5 times ours |
 | PERF-03 | Start to first progress event | SSE timestamps, browser check | At most 1 s every run |
 | PERF-04 | Export, then live against snapshot | CLI `snapshot` | Within 30 s, size recorded |
-
-A miss is analyzed with the phase timings of `CompareProgress` before any fix, then the set is repeated.
 
 ### 3.3 Load/Stress Testing
 
