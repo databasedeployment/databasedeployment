@@ -271,23 +271,24 @@ ends are tested for wiring, validation and exit codes.
 
 #### 2.4.2 Unit Tests and Required Mocks
 
-Each unit test class is one test ID covering all its `[Fact]` and `[Theory]` methods. Core internals are reached through
-`InternalsVisibleTo`. The doubles below let a unit test run in milliseconds, on any platform, without a server. Unlisted
+Each unit test class is one test ID covering all its `[Fact]` and `[Theory]` methods. The doubles below let a unit test run
+in milliseconds without a server. Unlisted
 classes test pure functions and need none.
 
 | Double or data | Replaces | Why and how | Used by |
 |---|---|---|---|
-| `TestFactory`, `SnapshotParts`, CLI `Fixtures` | Real snapshots | Chosen hashes and parts, exactly one difference | UNIT-08, 18, 20, 22 to 24, 26 to 28, 31, 34, 35, 37 to 39, 41, 43 to 50, 52 to 64, 66, 71, 74 to 76, 86 to 88 |
+| `TestFactory`, `SnapshotParts`, CLI `Fixtures` | Real snapshots | Chosen hashes and parts, exactly one difference | UNIT-08, 18, 20, 22 to 24, 26 to 28, 31, 34, 35, 37 to 39, 41, 43 to 50, 52 to 64, 66, 71, 74 to 76, 86 to 88, 90, 91 |
 | Hand built catalogs | Catalog queries | Rows pass the real `SnapshotBuilder` offline | UNIT-08, 10 to 12, 14, 19, 25 to 27, 29 to 36 |
 | `FixtureCompare` | `SchemaComparer` | Generator tests cannot fail through a comparer defect | UNIT-38 to 50, 52 to 56 |
 | `FakeProtector` | Secret store | In-memory, stored value never the password | UNIT-03, 79 to 82, 84, 85 |
 | `FakeTools` | `security`, `secret-tool` | Keychain and libsecret code runs everywhere | UNIT-04 |
 | Fake scalar runner | Probe queries | Failing or missing catalog view | UNIT-09 |
 | Fake compare delegates | Comparison | Job name decides the outcome | UNIT-71, 75, 76, 86, 87 |
-| `WebAppFactory`, `FakeCompare`, `ManualClock` | Comparison and time behind the API | In-memory host, clock moved by hand for the idle sweep | UNIT-79 to 82, 84, 85 |
+| `WebAppFactory`, `FakeCompare`, `ManualClock` | Comparison and time behind the API | In-memory host, clock moved by hand for the idle sweep | UNIT-79 to 82, 84, 85, 92, 93 |
 | Temporary folders, closed port | Files, network | Own folder per test, `127.0.0.1,1` fails fast | UNIT-02, 03, 12, 13, 65, 66, 68, 69, 74 to 76, 79, 80, 86, 87 |
 
-`LiveDatabase` and `IntegrationDatabase` are not mocks. They create a real throwaway database for the IT classes.
+`LiveDatabase` and `IntegrationDatabase` are not mocks. They create a real throwaway database for the IT classes and the live
+cases of UNIT-90 and UNIT-91.
 
 | ID | Test class | Source artifact | Covers |
 |---|---|---|---|
@@ -336,9 +337,6 @@ classes test pure functions and need none.
 | UNIT-43 | `TableHoldBackTests` | `TableScriptGenerator` | Held back steps left out |
 | UNIT-44 | `StatisticsScriptTests` | `StatisticsScript` | Statistics drop and create |
 | UNIT-45 | `SpecialIndexTests` | `SpecialIndexScript` | XML and spatial indexes |
-
-| ID | Test class | Source artifact | Covers |
-|---|---|---|---|
 | UNIT-46 | `FullTextTests` | `FullTextScriptGenerator` | Full-text objects |
 | UNIT-47 | `TypeScriptGeneratorTests` | `TypeScriptGenerator` | Types first, TYPE_ID guard |
 | UNIT-48 | `TableTypeRecreateTests` | `TypeScriptGenerator` | Table type rebuild, off by default |
@@ -383,11 +381,12 @@ classes test pure functions and need none.
 | UNIT-87 | `DeploymentCommandTests` | `CliApp` (`script`, `migrate new`, snapshots) | Safe mode, selection, rollback, snapshot files, exit codes |
 | UNIT-88 | `ScriptCoverageMatrixTests` | `DeploymentScriptBuilder` | Every object kind scripted or named |
 | UNIT-89 | `MigrationHistoryExtractionTests` | Extraction of a migrated database | History table left out |
+| UNIT-90 | `TableFunctionOrderTests` | `DeploymentScriptBuilder` | Functions before the tables that call them |
+| UNIT-91 | `IndexedViewScriptTests` | `ModuleScriptGenerator` | View indexes, removed views first |
+| UNIT-92 | `ScriptDialogPageTests` | Script dialog page | Buttons wait for the script |
+| UNIT-93 | `CompareStatePageTests` | Compare view page | Sides, locked pair, jump to object |
 
-UNIT-84 to UNIT-89 cover the parts merged last (web views, reports, CLI commands), with the same rules as the others.
-
-**Integration tests** run against SQL Server on both CI legs, on the fixtures or on their own database, and are skipped
-without `SCHEMADIFF_TEST_SQL`.
+**Integration tests** run against SQL Server on both CI legs, on the fixtures or on their own database.
 
 | ID | Test class | Component | Verifies |
 |---|---|---|---|
@@ -401,6 +400,7 @@ without `SCHEMADIFF_TEST_SQL`.
 | IT-08 | `SnapshotIntegrationTests` | CMP-02 | Self compare, snapshot against live |
 | IT-09 | `EndToEndCliTests` | CMP-06 | Compare, script, apply, compare again and roll back through the CLI |
 | IT-10 | `CliIntegrationTests` | CMP-06 | `script`, `migrate`, `snapshot`, `probe` and the HTML report on a real server |
+| IT-11 | `StoppedRunTests` | CMP-05 | Stopped run rolls back and is not a failure |
 
 #### 2.4.3 Testing Tools
 
@@ -413,7 +413,7 @@ without `SCHEMADIFF_TEST_SQL`.
 | Microsoft.AspNetCore.Mvc.Testing | 8.0.11 | In-memory web host |
 | GitHub Actions | `ci.yml` | Windows and Ubuntu matrix, `build-test` |
 | SQL Server 2022 container, LocalDB | `2022-latest` | Test servers |
-| puppeteer, headless Chrome | Node.js | Browser check |
+| puppeteer (Chrome), Playwright (WebKit) | Node.js | Browser checks |
 | `tools/SchemaDiff.Benchmark` | WBS-15.5 | 10,000 object timing, DacFx |
 
 ---
