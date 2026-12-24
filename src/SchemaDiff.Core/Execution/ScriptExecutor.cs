@@ -73,7 +73,7 @@ public static class ScriptExecutor
                     }
                     while (await reader.NextResultAsync(ct));
                 }
-                catch (SqlException ex)
+                catch (SqlException ex) when (!ct.IsCancellationRequested)
                 {
                     // A terminating error is reported in SSMS form (Msg, Level, State, Line) and the run stops.
                     foreach (SqlError error in ex.Errors)
@@ -95,7 +95,8 @@ public static class ScriptExecutor
             run.Push(ExecutionMessage.CompletionTime());
             run.Complete(success: true);
         }
-        catch (OperationCanceledException)
+        // SqlClient reports a cancelled statement as a SqlException, not as an OperationCanceledException.
+        catch (Exception ex) when (ex is OperationCanceledException || (ex is SqlException && ct.IsCancellationRequested))
         {
             run.Push(ExecutionMessage.App("fail",
                 "The run was stopped. The open transaction was rolled back, earlier committed steps such as schema creation may remain.",

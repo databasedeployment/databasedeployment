@@ -373,6 +373,10 @@ internal static partial class SnapshotBuilder
 
                 case ObjectKind.View:
                     ApplyModule(snapshot, obj.ObjectId, modulesById, normalizedBodies, options);
+                    if (options.KeepDisplayScripts)
+                        snapshot.IndexDefinitions = BuildIndexDefinitions(
+                            obj.ObjectId, indexesBy, indexColumnsBy, keyConstraintByIndex, columnNames,
+                            indexExtrasBy, indexPlacement, options);
                     // View columns are derived. Their type, length, precision and scale come from the
                     // base objects behind the SELECT, not from the view definition. When the body is the
                     // same, a difference there reflects a change in the base object and there is nothing

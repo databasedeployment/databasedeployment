@@ -109,8 +109,8 @@ public enum SectionPhase
 
 /// <summary>
 /// Composes the section generators into one deployment script. Sections run in dependency order:
-/// new schemas, users and roles, types and the other objects tables build on, tables, modules,
-/// plan guides, permissions and extended properties, then the drops of removed types, principals
+/// new schemas, users and roles, types and the other objects tables build on, removed views,
+/// new functions that tables call, tables, modules, plan guides, permissions and extended properties, then the drops of removed types, principals
 /// and schemas, which only work once nothing uses them any more. Every section sees the same
 /// comparison, already reduced to the selected objects.
 ///
@@ -164,6 +164,8 @@ public static class DeploymentScriptBuilder
         new("New schemas", DeploymentSection.Schemas, new HashSet<ObjectKind> { ObjectKind.Schema }, NewSchemas),
         new("Users and roles", DeploymentSection.Security, RoleScriptGenerator.HandledKinds, Principals),
         new("Types, sequences, synonyms and partitioning", DeploymentSection.Types, TypeScriptGenerator.HandledKinds, Types),
+        new("Removed views", DeploymentSection.Modules, NoKinds, RemovedViews),
+        new("Functions used by tables", DeploymentSection.Modules, NoKinds, TableFunctions),
         new("Tables", DeploymentSection.Tables, new HashSet<ObjectKind> { ObjectKind.Table }, Tables),
         new("Removed and changed plan guides", DeploymentSection.Settings, new HashSet<ObjectKind> { ObjectKind.PlanGuide }, PlanGuideDrops),
         new("Modules", DeploymentSection.Modules, ModuleScriptGenerator.HandledKinds, Modules),
@@ -179,6 +181,14 @@ public static class DeploymentScriptBuilder
 
     // The lookahead also accepts a carriage return, so scripts with Windows line endings get the guard too.
     private static readonly Regex GoLine = new(@"^[ \t]*GO[ \t]*(?=\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Indexes on computed columns, filtered and XML indexes and indexed views can only be created
+    /// with these settings (Msg 1934). sqlcmd connects with QUOTED_IDENTIFIER OFF, so the script
+    /// does not rely on the client.
+    /// </summary>
+    private static readonly string SessionSettings =
+        $"SET ANSI_NULLS ON;{Environment.NewLine}SET QUOTED_IDENTIFIER ON;{Environment.NewLine}GO{Environment.NewLine}";
 
     private const string Guard = "IF @@TRANCOUNT = 0 SET NOEXEC ON;";
 
@@ -270,6 +280,7 @@ public static class DeploymentScriptBuilder
         sql.AppendLine();
         if (statements > 0 && options.UseTargetDatabase)
             sql.Append(DeploymentHeader.UseDatabase(result.Target.Database)).AppendLine();
+        if (statements > 0) sql.Append(SessionSettings).AppendLine();
         sql.Append(before);
         if (body.Length > 0)
         {
@@ -449,17 +460,95 @@ public static class DeploymentScriptBuilder
             HeldBack: script.HeldBack, Gated: script.DataLossActions);
     }
 
+    /// <summary>
+    /// A computed column, CHECK or DEFAULT constraint can call a scalar function. SQL Server looks the
+    /// function up when the table is created, so a new one has to exist before the tables (Msg 4121).
+    /// </summary>
+    private static SectionOutput TableFunctions(CompareResult result, SectionContext context)
+    {
+        var needed = FunctionsUsedByTables(result);
+        if (needed.Count == 0) return new SectionOutput(string.Empty, [], []);
+        var script = ModuleScriptGenerator.Generate(
+            With(result, result.Differences.Where(d => needed.Contains(d.Key)).ToList()), ModuleOptions(context));
+
+        // The session settings of the last function must not reach the tables that follow.
+        var sql = script.Sql.Contains("SET QUOTED_IDENTIFIER OFF;", StringComparison.Ordinal)
+                  || script.Sql.Contains("SET ANSI_NULLS OFF;", StringComparison.Ordinal)
+            ? script.Sql + SessionSettings
+            : script.Sql;
+        return new SectionOutput(sql, script.Included, script.Skipped, script.HadDependencyCycle);
+    }
+
+    /// <summary>New functions that a new or changed table refers to, with the new functions those call.</summary>
+    private static HashSet<ObjectKey> FunctionsUsedByTables(CompareResult result)
+    {
+        var comparer = ObjectKeyComparer.CaseInsensitive;
+        var candidates = result.Differences
+            .Where(d => d.Kind == DiffKind.Added && d.Key.Kind is ObjectKind.ScalarFunction
+                or ObjectKind.InlineTableFunction or ObjectKind.TableFunction)
+            .Select(d => d.Key)
+            .ToHashSet(comparer);
+        var needed = new HashSet<ObjectKey>(comparer);
+        if (candidates.Count == 0) return needed;
+
+        var pending = new Stack<ObjectKey>(result.Differences
+            .Where(d => d.Key.Kind == ObjectKind.Table && d.Kind is DiffKind.Added or DiffKind.Changed)
+            .Select(d => d.Key));
+        while (pending.TryPop(out var key))
+            foreach (var reference in result.Source.References.GetValueOrDefault(key) ?? [])
+                if (candidates.Contains(reference) && needed.Add(reference)) pending.Push(reference);
+        return needed;
+    }
+
+    /// <summary>
+    /// A view WITH SCHEMABINDING blocks dropping and altering the tables it reads (Msg 3729), so removed
+    /// views go before the tables. A view that a function reads stays in the module section, which
+    /// drops the function first.
+    /// </summary>
+    private static SectionOutput RemovedViews(CompareResult result, SectionContext context)
+    {
+        var early = ViewsDroppedEarly(result, context.Options);
+        if (early.Count == 0) return new SectionOutput(string.Empty, [], []);
+        var script = ModuleScriptGenerator.Generate(
+            With(result, result.Differences.Where(d => early.Contains(d.Key)).ToList()), ModuleOptions(context));
+        return new SectionOutput(script.Sql, script.Included, script.Skipped, script.HadDependencyCycle);
+    }
+
+    private static HashSet<ObjectKey> ViewsDroppedEarly(CompareResult result, DeploymentOptions options)
+    {
+        var comparer = ObjectKeyComparer.CaseInsensitive;
+        if (!options.IncludeDrops) return new HashSet<ObjectKey>(comparer);
+
+        // Views that a function reads, directly or through another view.
+        var blocked = new HashSet<ObjectKey>(comparer);
+        var pending = new Stack<ObjectKey>(result.Target.References.Keys.Where(k => k.Kind
+            is ObjectKind.ScalarFunction or ObjectKind.InlineTableFunction or ObjectKind.TableFunction));
+        while (pending.TryPop(out var key))
+            foreach (var reference in result.Target.References.GetValueOrDefault(key) ?? [])
+                if (reference.Kind == ObjectKind.View && blocked.Add(reference)) pending.Push(reference);
+
+        return result.Differences
+            .Where(d => d.Kind == DiffKind.Removed && d.Key.Kind == ObjectKind.View && !blocked.Contains(d.Key))
+            .Select(d => d.Key)
+            .ToHashSet(comparer);
+    }
+
+    private static ScriptOptions ModuleOptions(SectionContext context) => new()
+    {
+        WrapInTransaction = false,
+        IncludeDrops = context.Options.IncludeDrops,
+        CreateMissingSchemas = false,
+        TablesHandledElsewhere = true,
+        HandledElsewhere = new HashSet<ObjectKind>(context.HandledKinds),
+    };
+
     private static SectionOutput Modules(CompareResult result, SectionContext context)
     {
-        var withoutSchemas = With(result, result.Differences.Where(d => d.Key.Kind != ObjectKind.Schema).ToList());
-        var script = ModuleScriptGenerator.Generate(withoutSchemas, new ScriptOptions
-        {
-            WrapInTransaction = false,
-            IncludeDrops = context.Options.IncludeDrops,
-            CreateMissingSchemas = false,
-            TablesHandledElsewhere = true,
-            HandledElsewhere = new HashSet<ObjectKind>(context.HandledKinds),
-        });
+        var written = FunctionsUsedByTables(result);
+        written.UnionWith(ViewsDroppedEarly(result, context.Options));
+        var rest = With(result, result.Differences
+            .Where(d => d.Key.Kind != ObjectKind.Schema && !written.Contains(d.Key)).ToList());
+        var script = ModuleScriptGenerator.Generate(rest, ModuleOptions(context));
         var outOfScope = script.OutOfScope.Where(k => !context.HandledKinds.Contains(k.Kind)).ToList();
         return new SectionOutput(script.Sql, script.Included, script.Skipped, script.HadDependencyCycle, outOfScope);
     }

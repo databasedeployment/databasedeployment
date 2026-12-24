@@ -121,7 +121,10 @@ internal static class TableScriptWriter
         // Same order as the T-SQL grammar: FILESTREAM, COLLATE, SPARSE, COLUMN_SET, ROWGUIDCOL.
         if (column.IsFileStream) sb.Append(" FILESTREAM");
 
-        if (column.Collation is not null && !options.IgnoreCollation)
+        // An alias type and sysname bring their own collation. COLLATE next to them is an error (Msg 452).
+        var ownCollation = !string.Equals(column.TypeSchema, "sys", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(column.TypeName, "sysname", StringComparison.OrdinalIgnoreCase);
+        if (column.Collation is not null && !options.IgnoreCollation && !ownCollation)
             sb.Append(" COLLATE ").Append(column.Collation);
 
         if (column.IsSparse) sb.Append(" SPARSE");

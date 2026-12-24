@@ -650,6 +650,30 @@ public static class TableScriptGenerator
         : notTrusted ? $"ALTER TABLE {qualified} CHECK CONSTRAINT {Id(name)};"
         : $"ALTER TABLE {qualified} WITH CHECK CHECK CONSTRAINT {Id(name)};";
 
+    /// <summary>Drops and creates that bring the indexes of a view to the state they have in the source.</summary>
+    internal static IEnumerable<string> ViewIndexChanges(string qualified, ObjectSnapshot source, ObjectSnapshot target)
+    {
+        var sourceIndexes = ByName(source.IndexDefinitions, i => i.Name);
+        var targetIndexes = ByName(target.IndexDefinitions, i => i.Name);
+        var drops = targetIndexes.Where(t => !sourceIndexes.TryGetValue(t.Key, out var s) || Sig(s) != Sig(t.Value))
+            .Select(t => t.Value).ToList();
+        // Dropping the clustered index of a view drops all of its other indexes too.
+        var clustered = drops.FirstOrDefault(IsClustered);
+        var removed = clustered is null ? drops : [clustered];
+        var creates = sourceIndexes.Values.Where(s => clustered is not null
+            || !targetIndexes.TryGetValue(s.Name, out var t) || Sig(t) != Sig(s));
+        return removed.Select(i => DropIndex(qualified, i)).Concat(ViewIndexes(qualified, creates));
+    }
+
+    /// <summary>CREATE INDEX statements of a view. The clustered one comes first, the others are built on it.</summary>
+    internal static IEnumerable<string> ViewIndexes(string qualified, IEnumerable<IndexDefinition> indexes) => indexes
+        .OrderBy(i => IsClustered(i) ? 0 : 1)
+        .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+        .Select(i => CreateIndex(qualified, i));
+
+    private static bool IsClustered(IndexDefinition index) =>
+        index.TypeDesc.StartsWith("CLUSTERED", StringComparison.OrdinalIgnoreCase);
+
     private static string DropIndex(string qualified, IndexDefinition index) => index.IsConstraint
         ? $"ALTER TABLE {qualified} DROP CONSTRAINT {Id(index.Name)};"
         : $"DROP INDEX {Id(index.Name)} ON {qualified};";

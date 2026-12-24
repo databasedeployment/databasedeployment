@@ -60,6 +60,18 @@ public class ExtendedPropertyScriptGeneratorTests
     }
 
     [Fact]
+    public void An_index_property_depends_on_the_index_at_run_time()
+    {
+        // Dropping the index has already removed the property, a second drop would fail (Msg 15217).
+        var removed = Sql(Obj(Table("T"), 1), WithProperties(Obj(Table("T"), 2), "ep|index:IX_T|MS_Description=Lookup"));
+        var added = Sql(WithProperties(Obj(Table("T"), 1), "ep|index:IX_T|MS_Description=Lookup"), Obj(Table("T"), 2));
+
+        Assert.Contains("IF EXISTS (SELECT 1 FROM sys.indexes AS i INNER JOIN sys.extended_properties AS p", removed);
+        Assert.Contains("EXEC sys.sp_dropextendedproperty", removed);
+        Assert.Contains("ELSE IF EXISTS (SELECT 1 FROM sys.indexes AS i WHERE i.object_id = OBJECT_ID(N'[dbo].[T]') AND i.name = N'IX_T')", added);
+    }
+
+    [Fact]
     public void Trigger_property_hangs_under_its_table()
     {
         var source = Obj(Trigger("trg"), 1, parent: Table("Orders"));

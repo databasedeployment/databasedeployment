@@ -76,6 +76,24 @@ public class TableScriptWriterTests
     }
 
     [Fact]
+    public void Collation_is_only_written_for_the_plain_character_types()
+    {
+        // The catalog reports a collation for alias types and sysname too, but COLLATE is not allowed there.
+        const string collation = "Turkish_100_CI_AS";
+        var script = Script(Catalog(c => c.Columns.AddRange(
+        [
+            Col(OrderId, 6, "Plain", "nvarchar", 40) with { Collation = collation },
+            Col(OrderId, 7, "Alias", "Name", 100) with { TypeSchema = "dbo", Collation = collation },
+            Col(OrderId, 8, "ObjectName", "sysname", 256) with { Collation = collation },
+        ])));
+
+        string Line(string column) => script.Split('\n').Single(l => l.Contains($"[{column}]"));
+        Assert.Contains($"COLLATE {collation}", Line("Plain"));
+        Assert.DoesNotContain("COLLATE", Line("Alias"));
+        Assert.DoesNotContain("COLLATE", Line("ObjectName"));
+    }
+
+    [Fact]
     public void Writes_primary_and_foreign_keys_inside_the_table()
     {
         var script = Script(Catalog());
