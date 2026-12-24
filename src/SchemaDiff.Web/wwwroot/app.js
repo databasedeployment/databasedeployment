@@ -885,8 +885,9 @@ function renderDetail() {
   const useScript = hasScript && !$('showCanonical').checked && !scriptsSame;
   const left = useScript ? d.sourceScript : d.sourceText;
   const right = useScript ? d.targetScript : d.targetText;
-  const leftExists = change.action !== 'Add';
-  const rightExists = change.action !== 'Delete';
+  // The source is on the left. An object to add is only there, an object to delete only on the target.
+  const leftExists = change.action !== 'Delete';
+  const rightExists = change.action !== 'Add';
 
   const rows = alignLines(leftExists ? left ?? '' : '', rightExists ? right ?? '' : '');
   state.hunks = hunkStarts(rows);
