@@ -732,6 +732,22 @@ function selectObject(key) {
   if (change) loadDetail(change);
 }
 
+// Opens an object from the risk or rename view. A filter, a search or a closed group that hides its
+// row is undone first, otherwise the jump would end in a tree without a selected object.
+function goToObject(key) {
+  const change = state.result?.changes.find((c) => objKey(c) === key);
+  if (change && !visibleChanges().includes(change)) {
+    $('search').value = '';
+    $('typeFilter').value = '';
+  }
+  if (change) {
+    state.collapsed.delete(change.action);
+    state.collapsed.delete(`${change.action}#${change.objectType}`);
+  }
+  showView('tree');
+  selectObject(key);
+}
+
 // Up and down move through the objects of the tree, right and left open and close the selected one,
 // space includes or leaves out the selected object.
 function onTreeKey(e) {
@@ -1346,8 +1362,7 @@ $('renameWrap').addEventListener('click', (e) => {
   const key = e.target.dataset.goto;
   if (!key) return;
   e.preventDefault();
-  showView('tree');
-  selectObject(key);
+  goToObject(key);
 });
 
 $('scriptBtn').addEventListener('click', openScript);
@@ -1369,8 +1384,7 @@ $('riskWrap').addEventListener('click', (e) => {
   const key = e.target.dataset.goto;
   if (!key) return;
   e.preventDefault();
-  showView('tree');
-  selectObject(key);
+  goToObject(key);
 });
 
 $('settingsBtn').addEventListener('click', openSettings);

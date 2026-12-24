@@ -45,4 +45,14 @@ public sealed class CompareStatePageTests : IClassFixture<WebAppFactory>
         Assert.InRange(clear, 0, compare.IndexOf("fetch('/api/compare'", StringComparison.Ordinal));
         Assert.Contains("stopLoading();\n    setStatus({ text: error.message }, 'error');", compare.ReplaceLineEndings("\n"));
     }
+
+    [Fact]
+    public async Task Jumping_to_an_object_opens_what_hides_it()
+    {
+        var jump = await Function("goToObject");
+
+        Assert.Contains("$('search').value = '';", jump);
+        Assert.Contains("$('typeFilter').value = '';", jump);
+        Assert.Contains("state.collapsed.delete(change.action);", jump);
+    }
 }
