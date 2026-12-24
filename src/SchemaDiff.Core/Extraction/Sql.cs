@@ -173,14 +173,17 @@ internal static class Sql
 
     // References between modules. Script generation needs them to create new objects in the
     // right order. Rows with a NULL referenced_id (unresolved or outside the database) do not
-    // help the ordering and are left out.
+    // help the ordering and are left out. A CHECK or DEFAULT constraint is written with its table, so
+    // what it references counts as a reference of the table.
     public const string Dependencies = """
-        SELECT DISTINCT d.referencing_id, d.referenced_id
+        SELECT DISTINCT r.referencing_id, d.referenced_id
         FROM sys.sql_expression_dependencies AS d
         INNER JOIN sys.objects AS o
             ON o.object_id = d.referencing_id AND o.is_ms_shipped = 0
+        CROSS APPLY (SELECT CASE WHEN o.type IN ('C', 'D') AND o.parent_object_id <> 0
+                                 THEN o.parent_object_id ELSE o.object_id END AS referencing_id) AS r
         WHERE d.referenced_id IS NOT NULL
-          AND d.referenced_id <> d.referencing_id;
+          AND d.referenced_id <> r.referencing_id;
         """;
 
     // External references (cross-database or linked server). Such objects can only be deployed
