@@ -37,6 +37,13 @@ public class CatalogQueryTests
     ];
 
     [Fact]
+    public void A_full_text_column_without_a_type_column_can_be_read()
+    {
+        // type_column_id is NULL for a text column and the reader expects a number.
+        Assert.Contains("ISNULL(ftc.type_column_id, 0)", Sql.FullTextIndexColumns);
+    }
+
+    [Fact]
     public void All_queries_are_discovered()
     {
         // Queries are collected by reflection. Finding none would make every theory below pass silently.

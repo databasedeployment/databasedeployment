@@ -456,9 +456,9 @@ internal static class Sql
         """;
 
     // Columns of a full-text index. type_column_id is the column that holds the file extension of a
-    // binary column (TYPE COLUMN), language_id is the language LCID.
+    // binary column (TYPE COLUMN), NULL for a text column. language_id is the language LCID.
     public const string FullTextIndexColumns = """
-        SELECT ftc.object_id, ftc.column_id, ftc.type_column_id, ftc.language_id
+        SELECT ftc.object_id, ftc.column_id, ISNULL(ftc.type_column_id, 0), ftc.language_id
         FROM sys.fulltext_index_columns AS ftc
         INNER JOIN sys.objects AS o
             ON o.object_id = ftc.object_id AND o.is_ms_shipped = 0;
