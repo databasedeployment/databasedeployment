@@ -34,6 +34,21 @@ public sealed class ConnectionEndpointTests : IClassFixture<WebAppFactory>
         Assert.Contains("Server name is required", await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("/api/connections/test")]
+    [InlineData("/api/connections/databases")]
+    [InlineData("/api/compare")]
+    public async Task A_server_name_that_is_too_long_is_refused(string url)
+    {
+        var connection = new ConnectionDto(Server: new string('x', 129), Database: "Sales", Authentication: "SqlLogin");
+        object body = url == "/api/compare" ? new CompareRequest(connection, connection, null) : connection;
+
+        var response = await _client.PostAsJsonAsync(url, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("longer than 128 characters", await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task A_failed_connection_test_is_reported_in_the_body()
     {
@@ -95,5 +110,25 @@ public sealed class ConnectionEndpointTests : IClassFixture<WebAppFactory>
         Assert.Equal("db02", info.Server);
         Assert.Equal(SqlAuthentication.SqlLogin, info.Authentication);
         Assert.Equal("Stored!1", info.Password);
+    }
+
+    [Theory]
+    [InlineData("db04", "deployer")]
+    [InlineData("db03", "someone-else")]
+    public void A_saved_password_is_not_sent_to_another_server_or_login(string server, string user)
+    {
+        _factory.Recent.Remember(new SqlConnectionInfo
+        {
+            Server = "db03",
+            Authentication = SqlAuthentication.SqlLogin,
+            UserName = "deployer",
+            Password = "Stored!3",
+        }, rememberPassword: true);
+        var id = _factory.Recent.All.First(e => e.Server == "db03").Id;
+
+        var info = ConnectionMapping.ToConnectionInfo(
+            new ConnectionDto(Server: server, Authentication: "SqlLogin", UserName: user, Id: id), _factory.Recent);
+
+        Assert.Null(info.Password);
     }
 }

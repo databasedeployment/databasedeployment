@@ -48,8 +48,8 @@ app.MapDelete("/api/connections/recent/{id}", (string id, RecentConnections rece
 app.MapPost("/api/connections/test", async (
     ConnectionDto dto, RecentConnections recent, ConnectionCapabilities capabilities, CancellationToken ct) =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Server))
-        return Results.BadRequest(new { error = "Server name is required." });
+    if (ConnectionMapping.ServerNameError(dto.Server) is { } serverError)
+        return Results.BadRequest(new { error = serverError });
     if (Unsupported(capabilities, dto) is { } unsupported) return unsupported;
 
     var probe = await SqlServerExplorer.TestAsync(ConnectionMapping.ToConnectionInfo(dto, recent), ct);
@@ -59,8 +59,8 @@ app.MapPost("/api/connections/test", async (
 app.MapPost("/api/connections/databases", async (
     ConnectionDto dto, RecentConnections recent, ConnectionCapabilities capabilities, CancellationToken ct) =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Server))
-        return Results.BadRequest(new { error = "Server name is required." });
+    if (ConnectionMapping.ServerNameError(dto.Server) is { } serverError)
+        return Results.BadRequest(new { error = serverError });
     if (Unsupported(capabilities, dto) is { } unsupported) return unsupported;
 
     try
@@ -81,6 +81,8 @@ app.MapPost("/api/compare", (
 {
     if (string.IsNullOrWhiteSpace(request.Source?.Server) || string.IsNullOrWhiteSpace(request.Target?.Server))
         return Results.BadRequest(new { error = "Source and target server are required." });
+    if ((ConnectionMapping.ServerNameError(request.Source.Server) ?? ConnectionMapping.ServerNameError(request.Target.Server)) is { } serverError)
+        return Results.BadRequest(new { error = serverError });
     if ((Unsupported(capabilities, request.Source) ?? Unsupported(capabilities, request.Target)) is { } unsupported)
         return unsupported;
 

@@ -65,7 +65,20 @@ public sealed class RecentConnectionsTests : IDisposable
         var entry = Assert.Single(reloaded.All);
 
         Assert.True(entry.HasStoredPassword);
-        Assert.Equal("S3cret!pass", reloaded.ResolvePassword(entry.Id));
+        Assert.Equal("S3cret!pass", reloaded.ResolvePassword(entry.Id, entry.Server, entry.UserName));
+    }
+
+    [Fact]
+    public void Saved_password_is_only_resolved_for_its_own_server_and_login()
+    {
+        var store = Store();
+        store.Remember(SqlLogin("db01"), rememberPassword: true);
+        var entry = Assert.Single(store.All);
+
+        Assert.Equal("S3cret!pass", store.ResolvePassword(entry.Id, "DB01", entry.UserName));
+        Assert.Null(store.ResolvePassword(entry.Id, "db02", entry.UserName));
+        Assert.Null(store.ResolvePassword(entry.Id, "db01", "someone-else"));
+        Assert.Null(store.ResolvePassword(entry.Id, "db01", null));
     }
 
     [Fact]
@@ -153,7 +166,7 @@ public sealed class RecentConnectionsTests : IDisposable
         store.Remember(SqlLogin("db01", "New!pass2"), rememberPassword: true);
 
         Assert.Equal([old], protector.Removed);
-        Assert.Equal("New!pass2", store.ResolvePassword(store.All[0].Id));
+        Assert.Equal("New!pass2", store.ResolvePassword(store.All[0].Id, "db01", store.All[0].UserName));
     }
 
     [Fact]
@@ -190,7 +203,7 @@ public sealed class RecentConnectionsTests : IDisposable
         var entry = Assert.Single(store.All);
         Assert.Null(store.SecretStore);
         Assert.False(entry.HasStoredPassword);
-        Assert.Null(store.ResolvePassword(entry.Id));
+        Assert.Null(store.ResolvePassword(entry.Id, entry.Server, entry.UserName));
         Assert.DoesNotContain("S3cret!pass", File.ReadAllText(FilePath));
     }
 

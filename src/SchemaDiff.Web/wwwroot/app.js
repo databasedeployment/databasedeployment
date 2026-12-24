@@ -82,12 +82,15 @@ function openConnect(which) {
   setConnStatus(null);
 
   dbLoadedSig = null;   // a new dialog always lists the databases again on first use
+  dbLoadingSig = null;  // and ignores what the previous one still waits for
+  connTestSeq++;
   syncAuthRows();
   loadRecent();
 
   $('connScrim').hidden = false;
   $('connDialog').hidden = false;
   $('cServer').focus();
+  if (existing) maybeLoadDatabases();
 }
 
 function closeConnect() {
@@ -200,6 +203,7 @@ function applyRecent(item) {
   dbLoadedSig = null;
   syncAuthRows();
   setConnStatus(item.hasStoredPassword ? { key: 'storedPwHint' } : null);
+  if (item.hasStoredPassword || item.authentication !== 'SqlLogin') maybeLoadDatabases();
 }
 
 // A status is either a message key (translated again when the language changes) or raw text from
@@ -216,9 +220,12 @@ function renderConnStatus() {
   el.className = `conn-status ${connStatus.kind}`;
 }
 
-async function loadDatabases() {
+// The list belongs to the details it was asked for. An answer that arrives after the details changed
+// is dropped, the request for the new details brings its own.
+async function loadDatabases(sig) {
   const connection = readDialogConnection();
   if (!connection.server) { setConnStatus({ key: 'enterServerFirst' }, 'error'); return false; }
+  const outdated = () => sig !== dbLoadingSig;
 
   setConnStatus({ key: 'listingDatabases' });
   try {
@@ -227,6 +234,7 @@ async function loadDatabases() {
       body: JSON.stringify(connection),
     });
     const data = await response.json();
+    if (outdated()) return false;
     if (!response.ok) {
       setConnStatus(data.error ? { text: data.error } : { key: 'couldNotList' }, 'error');
       return false;
@@ -238,12 +246,15 @@ async function loadDatabases() {
     setConnStatus({ key: 'databasesFound', vars: { n: data.length } }, 'ok');
     return true;
   } catch (error) {
-    setConnStatus({ text: error.message }, 'error');
+    if (!outdated()) setConnStatus({ text: error.message }, 'error');
     return false;
   }
 }
 
+let connTestSeq = 0;
 async function testConnection() {
+  if (!$('cServer').value.trim()) { setConnStatus({ key: 'enterServerFirst' }, 'error'); return; }
+  const seq = ++connTestSeq;
   setConnStatus({ key: 'testing' });
   try {
     const response = await fetch('/api/connections/test', {
@@ -251,6 +262,7 @@ async function testConnection() {
       body: JSON.stringify(readDialogConnection()),
     });
     const probe = await response.json();
+    if (seq !== connTestSeq) return;
     if (!response.ok) { setConnStatus(probe.error ? { text: probe.error } : { key: 'couldNotConnect' }, 'error'); return; }
     if (probe.ok) {
       setConnStatus({
@@ -261,7 +273,7 @@ async function testConnection() {
       setConnStatus(probe.error ? { text: probe.error } : { key: 'couldNotConnect' }, 'error');
     }
   } catch (error) {
-    setConnStatus({ text: error.message }, 'error');
+    if (seq === connTestSeq) setConnStatus({ text: error.message }, 'error');
   }
 }
 
@@ -278,10 +290,10 @@ function confirmConnection() {
 // The database list loads by itself once the connection details are complete, instead of through a
 // separate "List" button. A signature of the details keeps it from loading the same list again.
 let dbLoadedSig = null;
-let dbLoading = false;
+let dbLoadingSig = null;
 function connSig() {
   const c = readDialogConnection();
-  return [c.server, c.authentication, c.userName ?? '', c.password ?? '', c.encrypt, c.trustServerCertificate].join('|');
+  return [c.server, c.authentication, c.userName ?? '', c.password ?? '', c.encrypt, c.trustServerCertificate, c.id ?? ''].join('|');
 }
 function maybeLoadDatabases() {
   const c = readDialogConnection();
@@ -289,9 +301,11 @@ function maybeLoadDatabases() {
   // A SQL login without a password would only fail, unless a saved password is picked from the list.
   if (c.authentication === 'SqlLogin' && (!c.userName || (!c.password && !c.id))) return;
   const sig = connSig();
-  if (dbLoading || sig === dbLoadedSig) return;
-  dbLoading = true;
-  loadDatabases().then((ok) => { if (ok) dbLoadedSig = sig; }).finally(() => { dbLoading = false; });
+  if (sig === dbLoadingSig || sig === dbLoadedSig) return;
+  dbLoadingSig = sig;
+  loadDatabases(sig)
+    .then((ok) => { if (ok) dbLoadedSig = sig; })
+    .finally(() => { if (dbLoadingSig === sig) dbLoadingSig = null; });
 }
 
 // ================= source and target =================
@@ -1316,12 +1330,11 @@ $('connTest').addEventListener('click', testConnection);
 $('cAuth').addEventListener('change', syncAuthRows);
 
 // Load ahead when the server or the login changes, so the list is ready before the drop-down opens.
-for (const id of ['cServer', 'cAuth', 'cUser', 'cPass']) $(id).addEventListener('change', maybeLoadDatabases);
+for (const id of ['cServer', 'cAuth', 'cUser', 'cPass', 'cEncrypt', 'cTrust']) $(id).addEventListener('change', maybeLoadDatabases);
 $('cDatabase').addEventListener('mousedown', maybeLoadDatabases);
 $('cDatabase').addEventListener('focus', maybeLoadDatabases);
 
 $('connDialog').addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { e.preventDefault(); closeConnect(); }
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); confirmConnection(); }
 });
 
@@ -1374,6 +1387,7 @@ document.addEventListener('keydown', (e) => {
   if (!$('confirmDialog').hidden) closeConfirm();
   else if (!$('settingsDialog').hidden) closeSettings();
   else if (!$('scriptDialog').hidden) closeScript();
+  else if (!$('connDialog').hidden) closeConnect();
 });
 
 $('prevDiff').addEventListener('click', () => gotoHunk(state.hunkIndex - 1));
