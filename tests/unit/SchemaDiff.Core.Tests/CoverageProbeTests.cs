@@ -126,6 +126,19 @@ public class CoverageProbeTests
     }
 
     [Fact]
+    public async Task A_broken_connection_does_not_stop_the_other_probes()
+    {
+        var calls = 0;
+
+        var items = await CoverageProbe.CountAsync((_, _) => ++calls == 2
+            ? throw new InvalidOperationException("BeginExecuteReader requires an open and available Connection.")
+            : Task.FromResult<object?>(0));
+
+        Assert.Equal(CoverageProbe.Probes.Length, items.Count);
+        Assert.Single(items, i => i.Error is not null);
+    }
+
+    [Fact]
     public async Task Cancellation_is_not_swallowed()
     {
         using var cts = new CancellationTokenSource();

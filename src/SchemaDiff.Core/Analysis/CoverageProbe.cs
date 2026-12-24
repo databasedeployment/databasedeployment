@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using Microsoft.Data.SqlClient;
@@ -150,6 +151,12 @@ public static class CoverageProbe
 
         var items = await CountAsync(async (sql, token) =>
         {
+            // A timeout can break the connection. The remaining probes then run on a new one.
+            if (connection.State != ConnectionState.Open)
+            {
+                await connection.CloseAsync();
+                await connection.OpenAsync(token);
+            }
             await using var command = new SqlCommand(sql, connection) { CommandTimeout = 60 };
             return await command.ExecuteScalarAsync(token);
         }, ct);
@@ -159,7 +166,8 @@ public static class CoverageProbe
 
     /// <summary>
     /// Runs every probe through <paramref name="scalar"/> one after the other. A database error
-    /// (a missing catalog view or a denied permission) is kept on the item and the next probe runs.
+    /// (a missing catalog view, a denied permission or a timeout) or a broken connection is kept on the
+    /// item and the next probe runs.
     /// Anything else, cancellation included, stops the probe.
     /// </summary>
     internal static async Task<IReadOnlyList<CoverageItem>> CountAsync(
@@ -174,7 +182,7 @@ public static class CoverageProbe
                 var value = await scalar(sql, ct);
                 items.Add(new CoverageItem(category, item, covered, Convert.ToInt64(value), null));
             }
-            catch (DbException ex)
+            catch (Exception ex) when (ex is DbException or InvalidOperationException)
             {
                 items.Add(new CoverageItem(category, item, covered, null, ex.Message.Split('\n')[0].Trim()));
             }
