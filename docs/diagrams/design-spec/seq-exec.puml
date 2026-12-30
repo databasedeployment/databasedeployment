@@ -1,0 +1,19 @@
+@startuml
+!include style.iuml
+actor DBA
+participant "Web API / CLI" as W
+participant "ScriptExecutor" as X
+participant "ScriptBatches" as B
+database "SQL Server" as Q
+DBA -> W : execute script
+W -> X : RunAsync(connection, sql, run)
+X -> B : SplitWithLines(sql)
+B --> X : batches with first line, GO n repeats
+loop each batch on one connection
+  X -> Q : execute batch
+  Q --> X : PRINT, rows affected, errors
+  X -> X : map error line to script line
+end
+X --> W : messages (SSMS style), success flag
+W --> DBA : live messages
+@enduml

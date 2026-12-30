@@ -1,0 +1,29 @@
+@startuml
+!include style.iuml
+actor User
+participant "SPA" as S
+participant "Web API" as W
+participant "CompareService" as C
+participant "SchemaDiffService" as D
+participant "CatalogExtractor" as E
+database "SQL Server" as Q
+User -> S : select source and target
+S -> W : POST /api/compare
+W -> C : Start(request)
+W --> S : runId
+S -> W : GET /api/runs/{id}/events (SSE)
+C -> D : CompareAsync(source, target)
+par source and target in parallel
+  D -> E : extract source
+  E -> Q : read-only catalog queries
+  D -> E : extract target
+  E -> Q : read-only catalog queries
+end
+D -> D : normalize, hash, build snapshots
+D -> D : SchemaComparer.Compare
+C --> W : progress events
+W --> S : event: progress (percent, phase)
+C --> W : result
+W --> S : event: result (differences)
+S -> W : POST /api/runs/{id}/dispose (tab closed)
+@enduml

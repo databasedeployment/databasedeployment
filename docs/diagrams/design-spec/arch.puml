@@ -1,0 +1,38 @@
+@startuml
+!include style.iuml
+left to right direction
+actor "UT-01..04\nUser" as U
+actor "UT-05\nCI/CD pipeline" as CI
+node "User machine (Windows, Linux, macOS)" {
+  component "Browser SPA\n(HTML, JS, EN/TR)" as SPA
+  component "CMP-07 Web API\nASP.NET Core Minimal API + SSE\n127.0.0.1 only" as WEB
+  component "CMP-06 CLI\ncompare, script, list, init" as CLI
+  package "SchemaDiff.Core" {
+    component "CMP-01 Connections\n+ platform secret store" as CON
+    component "CMP-02 Extraction\ncatalog queries, gate" as EXT
+    component "CMP-03 Normalization\n+ Hashing" as NRM
+    component "CMP-04 Comparison" as CMP
+    component "CMP-05 Scripting\n+ Execution" as SCR
+  }
+  component "CMP-08 AI assistant\n(optional, not in v1.0.0)" as AI #F2F2F2;line.dashed
+  database "Local files\nrecent connections,\njobs.json, snapshots" as FS
+}
+database "SQL Server 2016+ / Azure SQL\n(Windows or Linux)" as SQL
+cloud "Ollama (local)\nor OpenAI compatible" as LLM
+U --> SPA
+SPA --> WEB : HTTP / SSE
+U --> CLI
+CI --> CLI
+WEB --> CON
+CLI --> CON
+CON --> EXT
+EXT --> NRM
+NRM --> CMP
+CMP --> SCR
+WEB ..> AI
+CON --> FS
+CLI --> FS
+EXT --> SQL : read-only\ncatalog queries
+SCR --> SQL : deployment\nscript
+AI ..> LLM : schema metadata only
+@enduml

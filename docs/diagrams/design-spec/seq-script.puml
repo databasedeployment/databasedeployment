@@ -1,0 +1,20 @@
+@startuml
+!include style.iuml
+actor "Developer / CI" as U
+participant "CLI" as C
+participant "JobSelector" as J
+participant "SchemaDiffService" as D
+participant "TableScriptGenerator" as T
+participant "DependencyOrder" as O
+U -> C : schemadiff script -c jobs.json --jobs 1
+C -> J : Select(jobs, "1")
+J --> C : selected job
+C -> D : CompareAsync(job)
+D --> C : CompareResult
+C -> T : Generate(result, options)
+T -> O : order new tables by references
+O --> T : ordered keys, cycle flag
+T -> T : FK drops first, column changes,\nindex and constraint changes, FK adds last
+T --> C : Sql + DataLossActions + Skipped
+C --> U : deploy.sql, exit code
+@enduml
